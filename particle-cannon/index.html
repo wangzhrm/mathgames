@@ -167,6 +167,9 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .player-score { font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--paper); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: #3A4A48; display: inline-block; }
 .dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.dot.away { background: var(--orange); box-shadow: none; opacity: .75; }
+.player-row.away .player-score { color: var(--muted); }
+.away-tag { color: var(--orange); font-size: 9px; opacity: .85; }
 .coord-title { margin-top: 22px; margin-bottom: 10px; color: var(--cyan); font-size: 12px; }
 .coord-list { display: flex; flex-direction: column; gap: 4px; }
 .coord-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 7px 9px; background: var(--bg); border-left: 2px solid transparent; }
@@ -178,6 +181,7 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .rule-dot { width: 8px; height: 8px; display: inline-block; margin-right: 8px; }
 .rule-dot.green { background: var(--green); }
 .rule-dot.orange { background: var(--orange); }
+.rule-dot.gray { background: #6B7A79; }
 
 /* ---------------- 战场 ---------------- */
 .stage { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
@@ -276,6 +280,10 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .student-table th { text-align: left; color: var(--muted); font-weight: 400; padding: 8px 6px; border-bottom: 1px solid var(--line); }
 .student-table td { padding: 8px 6px; border-bottom: 1px solid rgba(53,242,160,.07); }
 .student-table td.empty { color: var(--muted); text-align: center; padding: 18px; }
+.join-status { white-space: nowrap; font-size: 10px; }
+.join-status.online { color: var(--green); }
+.join-status.away { color: var(--orange); }
+.join-status.pending { color: var(--muted); }
 .add-student { display: flex; flex-direction: column; gap: 8px; }
 .add-student input { font-size: 12px; }
 
@@ -396,6 +404,7 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
       <div class="score-rule">
         <div><span class="rule-dot green"></span> 初始 100 分</div>
         <div><span class="rule-dot orange"></span> 命中 +10 / 被击中 −10</div>
+        <div><span class="rule-dot gray"></span> 已离开玩家仍在战场，可被击中</div>
       </div>
     </aside>
 
@@ -435,7 +444,7 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
       <section class="setting-section">
         <h3>学生账号</h3>
         <table class="student-table">
-          <thead><tr><th>账号</th><th>显示名</th><th>分数</th><th>操作</th></tr></thead>
+          <thead><tr><th>账号</th><th>显示名</th><th>分数</th><th>状态</th><th>操作</th></tr></thead>
           <tbody id="student-table"></tbody>
         </table>
         <div class="add-student">
@@ -557,7 +566,7 @@ async function listAccounts() {
   guard();
   const { data, error } = await db
     .from('game_accounts')
-    .select('username, role, display_name, score, pos_x, pos_y, is_online')
+    .select('username, role, display_name, score, pos_x, pos_y, is_online, in_game')
     .order('role', { ascending: false })
     .order('username', { ascending: true });
   if (error) throw error;
@@ -619,14 +628,27 @@ async function updateConfig(patch) {
 /* ---------- 玩家 ---------- */
 async function getPlayers() {
   guard();
-  // 老师只负责设置，不参与对战：只返回学生
+  // 老师只负责设置，不参与对战；只有登录过的学生才进入战场。
+  // in_game 一旦置位就不再清除，所以中途退出的学生仍会出现在战场、仍可被击中。
   const { data, error } = await db
     .from('game_accounts')
-    .select('username, role, display_name, score, pos_x, pos_y, is_online')
+    .select('username, role, display_name, score, pos_x, pos_y, is_online, in_game')
     .eq('role', 'student')
+    .eq('in_game', true)
     .order('username', { ascending: true });
   if (error) throw error;
   return data || [];
+}
+
+// 学生登录即入场（幂等）。退出时只调用 setOnline(false)，不动 in_game。
+async function markJoined(username) {
+  guard();
+  const { error } = await db
+    .from('game_accounts')
+    .update({ in_game: true, is_online: true, updated_at: new Date().toISOString() })
+    .eq('username', username)
+    .eq('role', 'student');
+  if (error) throw error;
 }
 
 async function setOnline(username, online) {
@@ -729,7 +751,7 @@ async function setConfigFields(patch) {
   if (error) throw error;
 }
 
-const DB = { initCloud, isReady, hashPassword, login, listAccounts, createStudent, deleteStudent, resetAllScores, getConfig, updateConfig, getPlayers, setOnline, assignPositions, addScore, getDecisions, upsertDecision, clearDecisions, saveRoundLog, getRoundLog, clearRoundLog, advancePhase, setConfigFields };
+const DB = { initCloud, isReady, hashPassword, login, listAccounts, createStudent, deleteStudent, resetAllScores, getConfig, updateConfig, getPlayers, markJoined, setOnline, assignPositions, addScore, getDecisions, upsertDecision, clearDecisions, saveRoundLog, getRoundLog, clearRoundLog, advancePhase, setConfigFields };
 /* game */
 /* ============================================================
  * 游戏核心逻辑：粒子加速炮的几何与命中判定
@@ -865,6 +887,37 @@ function distributeAroundEdge(players, worldWidth, worldHeight, radius = 150) {
   return placed;
 }
 
+/* 为中途登录的学生找一个落点：随机采样，尽量远离已在场玩家。
+ * 只返回坐标，不改动其他玩家的位置，避免破坏本轮已提交的炮弹轨迹。
+ * 返回 { pos_x, pos_y }
+ */
+function findSpawnPosition(players, worldWidth, worldHeight, radius = 150) {
+  const pad = radius + 24;
+  const minX = pad, maxX = Math.max(pad, worldWidth - pad);
+  const minY = pad, maxY = Math.max(pad, worldHeight - pad);
+  const others = players
+    .filter((p) => p.role === 'student' || !p.role)
+    .map((p) => ({ x: Number(p.pos_x), y: Number(p.pos_y) }))
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && (p.x !== 0 || p.y !== 0));
+
+  let best = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  let bestGap = -1;
+  for (let k = 0; k < 800; k++) {
+    const x = minX + Math.random() * (maxX - minX);
+    const y = minY + Math.random() * (maxY - minY);
+    let gap = Infinity;
+    for (const q of others) {
+      const d = Math.hypot(q.x - x, q.y - y);
+      if (d < gap) gap = d;
+    }
+    if (gap > bestGap) {
+      bestGap = gap;
+      best = { x, y };
+    }
+  }
+  return { pos_x: Math.round(best.x), pos_y: Math.round(best.y) };
+}
+
 /* 老师位置：固定在场地中心偏上，不参与对战（不计入命中目标） */
 function teacherPosition(worldWidth, worldHeight) {
   return { x: worldWidth / 2, y: worldHeight / 2 };
@@ -910,7 +963,7 @@ function settleRound(decisions, players, radius, tolerance) {
   return { hitsByShooter, scoreDelta, details };
 }
 
-const G = { candidateYs, shotGeometry, pointToRay, resolveHits, distributeAroundEdge, teacherPosition, settleRound };
+const G = { candidateYs, shotGeometry, pointToRay, resolveHits, distributeAroundEdge, findSpawnPosition, teacherPosition, settleRound };
 /* app */
 /* ============================================================
  * 粒子加速炮 · 主应用
@@ -977,8 +1030,7 @@ async function boot() {
   if (saved) {
     try {
       const acc = JSON.parse(saved);
-      state.account = acc;
-      await enterGame();
+      await activateSession(acc);
       return;
     } catch (_) {
       localStorage.removeItem('pc_session');
@@ -1030,10 +1082,7 @@ async function doLogin() {
       toast(res.message, 'error');
       return;
     }
-    state.account = res.account;
-    localStorage.setItem('pc_session', JSON.stringify(res.account));
-    await DB.setOnline(res.account.username, true);
-    await enterGame();
+    await activateSession(res.account);
   } catch (e) {
     toast('登录失败：' + e.message, 'error');
   } finally {
@@ -1052,7 +1101,49 @@ async function doLogout() {
   clearInterval(state.timerId);
   if (state.rafId) cancelAnimationFrame(state.rafId);
   state.rafId = null;
+  state.lastPhaseSig = '';
   showLogin();
+}
+
+/* ---------------- 会话激活：登录 / 刷新恢复 ---------------- */
+/* 学生登录即入场；退出只清在线状态，in_game 保留，所以离场后仍是战场上的目标。 */
+async function activateSession(account) {
+  state.account = account;
+  localStorage.setItem('pc_session', JSON.stringify(account));
+  try {
+    if (account.role === 'student') {
+      await DB.markJoined(account.username);
+    } else {
+      await DB.setOnline(account.username, true);
+    }
+  } catch (_) {
+    // 入场标记失败不应阻塞登录，轮询会继续尝试刷新
+  }
+  await enterGame();
+  if (account.role === 'student') await ensureMyPosition();
+}
+
+/* 首次入场或坐标无效时落位；只改自己的坐标，不影响已提交炮弹的其他玩家 */
+async function ensureMyPosition() {
+  try {
+    const cfg = await DB.getConfig();
+    if (!cfg) return;
+    const players = await DB.getPlayers();
+    const me = players.find((p) => p.username === state.account.username);
+    const px = me ? Number(me.pos_x) : NaN;
+    const py = me ? Number(me.pos_y) : NaN;
+    const invalid = !me || !Number.isFinite(px) || !Number.isFinite(py) || (px === 0 && py === 0);
+    if (!invalid) return;
+    const R = Number(cfg.orbit_radius || WORLD.defaultOrbit);
+    const pos = G.findSpawnPosition(
+      players.filter((p) => p.username !== state.account.username),
+      WORLD.width, WORLD.height, R
+    );
+    await DB.assignPositions([{ username: state.account.username, ...pos }]);
+    await refreshAll();
+  } catch (_) {
+    // 落位失败时保留当前战场视图，下次刷新再试
+  }
 }
 
 /* ---------------- 进入游戏 ---------------- */
@@ -1121,7 +1212,7 @@ function renderByPhase() {
   if (phase === 'idle') {
     phaseBox.innerHTML = state.account.role === 'teacher'
       ? `<div class="phase-card"><h2>战场待命</h2><p>点击右下角设置按钮配置轮数与误差，然后开始游戏。</p></div>`
-      : `<div class="phase-card"><h2>等待老师开始</h2><p>游戏尚未开始，请稍候。</p></div>`;
+      : `<div class="phase-card"><h2>等待老师开始</h2><p>你已进入战场，老师开始游戏后即可参与。</p><p class="hint">只有登录过的学生才会出现在战场；中途退出仍会留在战场上，可被其他玩家击中。</p></div>`;
   } else if (phase === 'choose') {
     renderChoosePhase(phaseBox);
   } else if (phase === 'moving') {
@@ -1192,9 +1283,12 @@ function renderPlayerList() {
   list.innerHTML = sorted
     .map((p) => {
       const isMe = p.username === state.account.username;
-      const online = p.is_online ? '<span class="dot online"></span>' : '<span class="dot"></span>';
-      return `<div class="player-row ${isMe ? 'me' : ''}">
-        <span class="player-name">${online}${escapeHtml(p.display_name)}${isMe ? ' <em>(你)</em>' : ''}</span>
+      const online = p.is_online
+        ? '<span class="dot online"></span>'
+        : '<span class="dot away" title="已离开，但仍在战场、仍可被击中"></span>';
+      const awayTag = p.is_online ? '' : '<small class="away-tag" title="已离开，但仍在战场、仍可被击中">已离开</small>';
+      return `<div class="player-row ${isMe ? 'me' : ''} ${p.is_online ? '' : 'away'}">
+        <span class="player-name">${online}${escapeHtml(p.display_name)}${isMe ? ' <em>(你)</em>' : ''}${awayTag}</span>
         <span class="player-score">${p.score}</span>
       </div>`;
     })
@@ -1806,9 +1900,9 @@ function renderFinishedPhase(box) {
 }
 
 /* ---------------- 老师设置面板 ---------------- */
-function openSettings() {
+async function openSettings() {
   if (state.account.role !== 'teacher') return;
-  renderSettings();
+  await renderSettings();
   $('#settings-drawer').classList.add('open');
   $('#settings-backdrop').classList.add('show');
 }
@@ -1818,24 +1912,32 @@ function closeSettings() {
   $('#settings-backdrop').classList.remove('show');
 }
 
-function renderSettings() {
+async function renderSettings() {
   const cfg = state.config;
-  const students = state.players.filter((p) => p.role === 'student');
+  // 设置里列出全部学生账号（含尚未登录的），战场只显示已登录的
+  const accounts = await DB.listAccounts();
+  const students = accounts.filter((p) => p.role === 'student');
   $('#setting-rounds').value = cfg.total_rounds;
   $('#setting-tolerance').value = cfg.tolerance;
   $('#setting-aim').value = cfg.aim_seconds;
   $('#setting-orbit').value = cfg.orbit_radius;
 
+  const joinStatus = (s) => {
+    if (s.is_online) return '<span class="join-status online">在场</span>';
+    if (s.in_game) return '<span class="join-status away">已离开 · 仍在战场</span>';
+    return '<span class="join-status pending">未登录</span>';
+  };
   $('#student-table').innerHTML = students
     .map(
       (s) => `<tr>
         <td>${escapeHtml(s.username)}</td>
         <td>${escapeHtml(s.display_name)}</td>
         <td>${s.score}</td>
+        <td>${joinStatus(s)}</td>
         <td><button class="btn tiny danger" data-del="${escapeHtml(s.username)}">删除</button></td>
       </tr>`
     )
-    .join('') || `<tr><td colspan="4" class="empty">暂无学生账号</td></tr>`;
+    .join('') || `<tr><td colspan="5" class="empty">暂无学生账号</td></tr>`;
 
   $$('#student-table [data-del]').forEach((b) => {
     b.onclick = async () => {
@@ -1844,7 +1946,7 @@ function renderSettings() {
         await DB.deleteStudent(b.dataset.del);
         toast('已删除', 'success');
         await refreshAll();
-        renderSettings();
+        await renderSettings();
       } catch (e) {
         toast('删除失败：' + e.message, 'error');
       }
@@ -1878,15 +1980,15 @@ async function addStudent() {
   $('#new-student-user').value = '';
   $('#new-student-pass').value = '';
   $('#new-student-name').value = '';
-  toast('学生账号已创建', 'success');
+  toast('学生账号已创建（登录后才会出现在战场）', 'success');
   await refreshAll();
-  renderSettings();
+  await renderSettings();
 }
 
 async function startGame() {
   const students = state.players.filter((p) => p.role === 'student');
   if (students.length === 0) {
-    toast('请先在设置里添加学生账号', 'error');
+    toast('至少需要一名已登录的学生，游戏才能开始', 'error');
     return;
   }
   try {
@@ -1929,6 +2031,13 @@ function bindEvents() {
   $('#btn-add-student').onclick = addStudent;
   $('#btn-start-game').onclick = startGame;
   $('#btn-end-game').onclick = endGame;
+
+  // 关闭标签页/刷新时标记离线；in_game 不动，因此仍留在战场
+  window.addEventListener('pagehide', () => {
+    if (state.account) {
+      try { DB.setOnline(state.account.username, false); } catch (_) {}
+    }
+  });
 
   window.addEventListener('resize', () => renderCanvas());
 }
