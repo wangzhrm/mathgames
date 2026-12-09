@@ -167,6 +167,13 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .player-score { font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--paper); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: #3A4A48; display: inline-block; }
 .dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.coord-title { margin-top: 22px; margin-bottom: 10px; color: var(--cyan); font-size: 12px; }
+.coord-list { display: flex; flex-direction: column; gap: 4px; }
+.coord-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 7px 9px; background: var(--bg); border-left: 2px solid transparent; }
+.coord-row.me { border-left-color: var(--cyan); background: rgba(70,203,217,.06); }
+.coord-name { font-size: 11px; color: var(--paper); }
+.coord-val { font-family: var(--font-display); font-size: 12px; font-weight: 700; color: var(--cyan); text-align: right; }
+.coord-global { grid-column: 1 / -1; font-size: 9px; color: var(--muted); letter-spacing: 0.04em; }
 .score-rule { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 2.2; }
 .rule-dot { width: 8px; height: 8px; display: inline-block; margin-right: 8px; }
 .rule-dot.green { background: var(--green); }
@@ -365,6 +372,8 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
     <aside class="sidebar">
       <h3 class="panel-title">战场榜单</h3>
       <div id="player-list" class="player-list"></div>
+      <h3 class="panel-title coord-title">相对坐标（你为原点 O）</h3>
+      <div id="coord-list" class="coord-list"></div>
       <div class="score-rule">
         <div><span class="rule-dot green"></span> 初始 100 分</div>
         <div><span class="rule-dot orange"></span> 命中 +10 / 被击中 −10</div>
@@ -374,7 +383,7 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
     <main class="stage">
       <div class="canvas-wrap">
         <canvas id="battlefield"></canvas>
-        <div class="canvas-caption">战场视图 · 虚线为以你自己为原点的直角坐标系 · 橙色光点顺时针绕行</div>
+        <div class="canvas-caption">战场布局对所有玩家完全一致 · 标签为以你为原点的相对坐标 · 橙色光点顺时针绕行</div>
       </div>
       <div id="phase-panel" class="phase-panel"></div>
     </main>
@@ -1004,6 +1013,7 @@ function renderByPhase() {
   if (!cfg) return;
   updateHud();
   renderPlayerList();
+  renderCoordList();
   renderCanvas();
 
   const phaseBox = $('#phase-panel');
@@ -1056,7 +1066,7 @@ function updateHud() {
     } else {
       const me = state.players.find((p) => p.username === state.account.username);
       posBadge.textContent = me
-        ? `我的坐标 (${Math.round(Number(me.pos_x))}, ${Math.round(Number(me.pos_y))})`
+        ? `我的位置 O(0,0) · 全局 (${Math.round(Number(me.pos_x))}, ${Math.round(Number(me.pos_y))})`
         : '坐标待分配';
     }
   }
@@ -1102,175 +1112,262 @@ function renderPlayerList() {
     .join('');
 }
 
+/* ---------------- 相对坐标清单 ---------------- */
+/* 战场布局全员一致，只有这里的读数和画布标签以当前玩家为原点 */
+function renderCoordList() {
+  const box = $('#coord-list');
+  if (!box) return;
+  const me = state.players.find((p) => p.username === state.account.username);
+  const isTeacher = state.account.role === 'teacher';
+  const ox = isTeacher ? 0 : (me ? Number(me.pos_x) : 0);
+  const oy = isTeacher ? 0 : (me ? Number(me.pos_y) : 0);
+  box.innerHTML = state.players.map((p) => {
+    const dx = Math.round(Number(p.pos_x) - ox);
+    const dy = Math.round(Number(p.pos_y) - oy);
+    const isMe = p.username === state.account.username;
+    const rel = isMe ? '(0, 0)' : `(${dx >= 0 ? '+' : ''}${dx}, ${dy >= 0 ? '+' : ''}${dy})`;
+    return `<div class="coord-row ${isMe ? 'me' : ''}">
+      <span class="coord-name">${escapeHtml(p.display_name)}${isMe ? ' (你)' : ''}</span>
+      <span class="coord-val">${rel}</span>
+      <span class="coord-global">全局 ${Math.round(Number(p.pos_x))}, ${Math.round(Number(p.pos_y))}</span>
+    </div>`;
+  }).join('') || `<div class="empty">暂无玩家</div>`;
+}
+
 /* ---------------- Canvas 渲染 ---------------- */
 function startOrbitAnimation() {
   if (state.rafId) return;
   const loop = (t) => {
-    // 角度递减 => 屏幕上顺时针旋转
-    state.orbitAngle = -(t / 1000) * 1.3;
+    // 世界坐标 y 轴朝上、屏幕 y 轴朝下：角度递减 => 屏幕上顺时针旋转
+    state.orbitAngle = -(t / 1000) * 1.5;
     renderCanvas(t);
     state.rafId = requestAnimationFrame(loop);
   };
   state.rafId = requestAnimationFrame(loop);
 }
 
+/* 带底色的坐标标签，保证在任何网格背景上都清晰可读 */
+function drawTag(ctx, text, x, yBottom, color, bg) {
+  ctx.font = '11px "Space Mono", monospace';
+  const w = ctx.measureText(text).width + 12;
+  const h = 18;
+  ctx.fillStyle = bg;
+  ctx.fillRect(x - w / 2, yBottom - h, w, h);
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, x, yBottom - 4);
+}
+
 function renderCanvas(now) {
   const canvas = $('#battlefield');
+  if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) return;
   canvas.width = rect.width * dpr;
   canvas.height = rect.height * dpr;
   ctx.scale(dpr, dpr);
   const W = rect.width;
   const H = rect.height;
-
-  // 背景
-  ctx.fillStyle = '#0B1014';
-  ctx.fillRect(0, 0, W, H);
-
   const cfg = state.config;
-  // 等比缩放并居中，保证圆形炮台不变形、所有玩家都在画面内
+  if (!cfg) return;
+
+  /* ===== 固定全局战场坐标系：边框、网格、玩家位置在所有屏幕上完全一致 ===== */
   const s = Math.min(W / WORLD.width, H / WORLD.height);
   const offX = (W - WORLD.width * s) / 2;
   const offY = (H - WORLD.height * s) / 2;
-  // y 轴朝上：世界坐标 y 越大，屏幕位置越高
   const toX = (x) => offX + Number(x) * s;
   const toY = (y) => offY + (WORLD.height - Number(y)) * s;
   const R = Number(cfg.orbit_radius || WORLD.defaultOrbit);
+  const x0 = toX(0), y0 = toY(WORLD.height);
+  const x1 = toX(WORLD.width), y1 = toY(0);
 
-  // 网格
-  ctx.strokeStyle = 'rgba(53,242,160,0.06)';
-  ctx.lineWidth = 1;
-  for (let gx = 0; gx <= WORLD.width; gx += 50) {
-    ctx.beginPath(); ctx.moveTo(toX(gx), 0); ctx.lineTo(toX(gx), H); ctx.stroke();
+  ctx.fillStyle = '#0B1014';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(53,242,160,0.42)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+
+  // 全局网格和刻度（全员一致，便于对照同一位置）
+  ctx.font = '9px "Space Mono", monospace';
+  ctx.fillStyle = 'rgba(159,180,176,0.6)';
+  ctx.textBaseline = 'alphabetic';
+  for (let gx = 0; gx <= WORLD.width; gx += 100) {
+    const x = toX(gx);
+    ctx.strokeStyle = 'rgba(53,242,160,0.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillText(String(gx), x, y1 + 12);
   }
-  for (let gy = 0; gy <= WORLD.height; gy += 50) {
-    ctx.beginPath(); ctx.moveTo(0, toY(gy)); ctx.lineTo(W, toY(gy)); ctx.stroke();
+  for (let gy = 0; gy <= WORLD.height; gy += 100) {
+    const y = toY(gy);
+    ctx.strokeStyle = 'rgba(53,242,160,0.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillText(String(gy), x0 - 6, y + 3);
   }
 
-  // 以当前玩家为原点的虚线直角坐标系（老师用战场中心）
+  /* ===== 相对坐标系：读数辅助线穿过当前玩家，不改变战场布局 ===== */
   const me = state.players.find((p) => p.username === state.account.username);
-  const originX = state.account.role === 'teacher' ? WORLD.width / 2 : (me ? Number(me.pos_x) : WORLD.width / 2);
-  const originY = state.account.role === 'teacher' ? WORLD.height / 2 : (me ? Number(me.pos_y) : WORLD.height / 2);
-  const ax = toX(originX);
-  const ay = toY(originY);
+  const isTeacher = state.account.role === 'teacher';
+  const ox = isTeacher ? 0 : (me ? Number(me.pos_x) : WORLD.width / 2);
+  const oy = isTeacher ? 0 : (me ? Number(me.pos_y) : WORLD.height / 2);
+  const ax = toX(ox), ay = toY(oy);
   ctx.save();
-  ctx.strokeStyle = 'rgba(70,203,217,0.38)';
-  ctx.lineWidth = 1;
   ctx.setLineDash([6, 6]);
-  ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(W, ay); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(ax, 0); ctx.lineTo(ax, H); ctx.stroke();
+  ctx.strokeStyle = 'rgba(70,203,217,0.32)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x0, ay); ctx.lineTo(x1, ay); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ax, y0); ctx.lineTo(ax, y1); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(70,203,217,0.85)';
+  ctx.fillStyle = 'rgba(70,203,217,0.9)';
   ctx.font = '11px "Space Mono", monospace';
   ctx.textAlign = 'left';
-  ctx.fillText('+x', W - 24, ay - 6);
-  ctx.fillText('-x', 6, ay - 6);
-  ctx.fillText('+y', ax + 6, 14);
-  ctx.fillText('-y', ax + 6, H - 8);
-  ctx.fillText('O', ax + 5, ay - 5);
+  ctx.fillText('+x', x1 - 26, ay - 6);
+  ctx.textAlign = 'right';
+  ctx.fillText('-x', x0 + 24, ay - 6);
+  ctx.textAlign = 'left';
+  ctx.fillText('+y', ax + 6, y0 + 13);
+  ctx.fillText('-y', ax + 6, y1 - 6);
+  ctx.textAlign = 'center';
   for (let d = 100; d <= 400; d += 100) {
-    const pxp = toX(originX + d), pxm = toX(originX - d);
-    if (pxp > 0 && pxp < W) { ctx.beginPath(); ctx.moveTo(pxp, ay - 4); ctx.lineTo(pxp, ay + 4); ctx.stroke(); ctx.fillText('+' + d, pxp - 9, ay + 16); }
-    if (pxm > 0 && pxm < W) { ctx.beginPath(); ctx.moveTo(pxm, ay - 4); ctx.lineTo(pxm, ay + 4); ctx.stroke(); ctx.fillText('-' + d, pxm - 10, ay + 16); }
-    const pyp = toY(originY + d), pym = toY(originY - d);
-    if (pyp > 0 && pyp < H) { ctx.beginPath(); ctx.moveTo(ax - 4, pyp); ctx.lineTo(ax + 4, pyp); ctx.stroke(); ctx.fillText('+' + d, ax + 6, pyp + 4); }
-    if (pym > 0 && pym < H) { ctx.beginPath(); ctx.moveTo(ax - 4, pym); ctx.lineTo(ax + 4, pym); ctx.stroke(); ctx.fillText('-' + d, ax + 6, pym + 4); }
+    const pxp = toX(ox + d), pxm = toX(ox - d);
+    if (pxp > x0 && pxp < x1) {
+      ctx.beginPath(); ctx.moveTo(pxp, ay - 4); ctx.lineTo(pxp, ay + 4); ctx.stroke();
+      ctx.fillText('+' + d, pxp, ay + 16);
+    }
+    if (pxm > x0 && pxm < x1) {
+      ctx.beginPath(); ctx.moveTo(pxm, ay - 4); ctx.lineTo(pxm, ay + 4); ctx.stroke();
+      ctx.fillText('-' + d, pxm, ay + 16);
+    }
+    const pyp = toY(oy + d), pym = toY(oy - d);
+    if (pyp > y0 && pyp < y1) {
+      ctx.beginPath(); ctx.moveTo(ax - 4, pyp); ctx.lineTo(ax + 4, pyp); ctx.stroke();
+      ctx.fillText('+' + d, ax + 9, pyp + 4);
+    }
+    if (pym > y0 && pym < y1) {
+      ctx.beginPath(); ctx.moveTo(ax - 4, pym); ctx.lineTo(ax + 4, pym); ctx.stroke();
+      ctx.fillText('-' + d, ax + 9, pym + 4);
+    }
   }
   ctx.restore();
 
-  // 发射前：所有炮弹在各自圆周上顺时针旋转
+  /* ===== 发射前顺时针旋转的炮弹；输入阶段自己的炮弹带拖尾与切线箭头 ===== */
   if (now != null && ['choose', 'moving', 'aim'].includes(cfg.phase)) {
     state.players.forEach((p, i) => {
+      if (p.role && p.role !== 'student') return;
+      const px = Number(p.pos_x), py = Number(p.pos_y);
       const a = state.orbitAngle + i * 0.9;
-      const ox = Number(p.pos_x) + R * Math.cos(a);
-      const oy = Number(p.pos_y) + R * Math.sin(a);
+      const isMe = p.username === state.account.username;
+      const cx = toX(px + R * Math.cos(a));
+      const cy = toY(py + R * Math.sin(a));
+
+      if (isMe) {
+        // 拖尾落在角度更大的位置：炮弹正向角度递减方向（屏幕顺时针）前进
+        ctx.beginPath();
+        for (let k = 0; k <= 14; k++) {
+          const aa = a + 0.65 * (1 - k / 14);
+          const tx = toX(px + R * Math.cos(aa));
+          const ty = toY(py + R * Math.sin(aa));
+          if (k === 0) ctx.moveTo(tx, ty); else ctx.lineTo(tx, ty);
+        }
+        ctx.strokeStyle = 'rgba(255,122,69,0.5)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // 瞄准阶段：显示若此刻释放的切线方向
+        if (cfg.phase === 'aim') {
+          const wx = Math.sin(a), wy = -Math.cos(a);
+          const L = Math.min(80, WORLD.width * 0.25);
+          const ex = cx + wx * L * s, ey = cy - wy * L * s;
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey);
+          ctx.strokeStyle = 'rgba(255,122,69,0.95)'; ctx.lineWidth = 2; ctx.stroke();
+          const ang = Math.atan2(-wy, wx);
+          ctx.beginPath();
+          ctx.moveTo(ex, ey);
+          ctx.lineTo(ex - 10 * Math.cos(ang - 0.45), ey - 10 * Math.sin(ang - 0.45));
+          ctx.lineTo(ex - 10 * Math.cos(ang + 0.45), ey - 10 * Math.sin(ang + 0.45));
+          ctx.closePath(); ctx.fillStyle = '#FF7A45'; ctx.fill();
+        }
+      }
+
       ctx.beginPath();
-      ctx.arc(toX(ox), toY(oy), 4, 0, Math.PI * 2);
+      ctx.arc(cx, cy, isMe ? 5 : 3.5, 0, Math.PI * 2);
       ctx.fillStyle = '#FF7A45';
       ctx.fill();
     });
   }
 
-  // 画每个玩家的炮台圆 + 位置
+  /* ===== 玩家炮台与相对坐标标签 ===== */
   for (const p of state.players) {
-    const px = toX(p.pos_x);
-    const py = toY(p.pos_y);
+    if (p.role && p.role !== 'student') continue;
+    const px = toX(p.pos_x), py = toY(p.pos_y);
     const isMe = p.username === state.account.username;
     ctx.beginPath();
     ctx.arc(px, py, R * s, 0, Math.PI * 2);
-    ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.55)' : 'rgba(70,203,217,0.22)';
-    ctx.setLineDash([5, 6]);
-    ctx.lineWidth = isMe ? 2 : 1;
-    ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.6)' : 'rgba(70,203,217,0.28)';
+    ctx.setLineDash([5, 6]); ctx.lineWidth = isMe ? 2 : 1; ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath();
     ctx.arc(px, py, isMe ? 7 : 5, 0, Math.PI * 2);
     ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
     ctx.fill();
-    const dx = Math.round(Number(p.pos_x) - originX);
-    const dy = Math.round(Number(p.pos_y) - originY);
+    const dx = Math.round(Number(p.pos_x) - ox);
+    const dy = Math.round(Number(p.pos_y) - oy);
     const rel = `(${dx >= 0 ? '+' : ''}${dx}, ${dy >= 0 ? '+' : ''}${dy})`;
-    ctx.fillStyle = isMe ? '#35F2A0' : '#9FB4B0';
-    ctx.font = '11px "Space Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(isMe ? `${p.display_name} (你) O(0,0)` : `${p.display_name} ${rel}`, px, py - 14);
-    if (isMe) {
-      ctx.fillStyle = 'rgba(53,242,160,0.65)';
-      ctx.fillText(`全局 (${Math.round(Number(p.pos_x))}, ${Math.round(Number(p.pos_y))})`, px, py + 20);
-    }
+    drawTag(
+      ctx,
+      isMe ? `${p.display_name}(你) O(0,0)` : `${p.display_name} ${rel}`,
+      px, py - 12,
+      isMe ? '#35F2A0' : '#D6E6E2',
+      isMe ? 'rgba(11,16,20,0.94)' : 'rgba(11,16,20,0.82)'
+    );
   }
 
-  // 揭晓阶段：画所有释放点与轨迹
+  /* ===== 揭晓阶段：全部释放点与轨迹 ===== */
   if (cfg.phase === 'reveal') {
     for (const d of state.decisions) {
       if (d.decision !== 'attack' || d.release_x == null || d.release_y == null) continue;
       const shooter = state.players.find((p) => p.username === d.username);
       if (!shooter) continue;
-      const rx = Number(d.release_x);
-      const ry = Number(d.release_y);
-      const gx = Number(shooter.pos_x) + rx;
-      const gy = Number(shooter.pos_y) + ry;
+      const rx = Number(d.release_x), ry = Number(d.release_y);
+      const gx = Number(shooter.pos_x) + rx, gy = Number(shooter.pos_y) + ry;
       const len0 = Math.hypot(rx, ry) || 1;
       const dx = d.dir_x != null ? Number(d.dir_x) : ry / len0;
       const dy = d.dir_y != null ? Number(d.dir_y) : -rx / len0;
       const len = WORLD.width * 1.5;
-      ctx.beginPath();
-      ctx.moveTo(toX(gx), toY(gy));
+      ctx.beginPath(); ctx.moveTo(toX(gx), toY(gy));
       ctx.lineTo(toX(gx + dx * len), toY(gy + dy * len));
-      ctx.strokeStyle = 'rgba(255,122,69,0.75)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(toX(gx), toY(gy), 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#FF7A45';
-      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,122,69,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(toX(gx), toY(gy), 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#FF7A45'; ctx.fill();
     }
   }
 
-  // 瞄准阶段：预览自己的释放点与轨迹
-  if (cfg.phase === 'aim' && state.releasePoint) {
-    if (me) {
-      const { x, y } = state.releasePoint;
-      const g = G.shotGeometry(x, y, R);
-      if (g) {
-        const gx = Number(me.pos_x) + g.rx;
-        const gy = Number(me.pos_y) + g.ry;
-        ctx.beginPath();
-        ctx.arc(toX(gx), toY(gy), 7, 0, Math.PI * 2);
-        ctx.fillStyle = '#35F2A0';
-        ctx.fill();
-        const len = WORLD.width * 1.2;
-        ctx.beginPath();
-        ctx.moveTo(toX(gx), toY(gy));
-        ctx.lineTo(toX(gx + g.dx * len), toY(gy + g.dy * len));
-        ctx.strokeStyle = 'rgba(53,242,160,0.5)';
-        ctx.setLineDash([8, 6]);
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
+  /* ===== 瞄准阶段：两个候选释放点，高亮当前选择并预览轨迹 ===== */
+  if (cfg.phase === 'aim' && state.releasePoint && me) {
+    const { x, y } = state.releasePoint;
+    const otherY = -y;
+    if (Math.abs(otherY - y) > 1) {
+      ctx.beginPath();
+      ctx.arc(toX(Number(me.pos_x) + x), toY(Number(me.pos_y) + otherY), 5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(159,180,176,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    const g = G.shotGeometry(x, y, R);
+    if (g) {
+      const gx = toX(Number(me.pos_x) + g.rx), gy = toY(Number(me.pos_y) + g.ry);
+      ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#35F2A0'; ctx.fill();
+      const len = WORLD.width * 1.2;
+      ctx.beginPath(); ctx.moveTo(gx, gy);
+      ctx.lineTo(gx + g.dx * len * s, gy - g.dy * len * s);
+      ctx.strokeStyle = 'rgba(53,242,160,0.7)';
+      ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      drawTag(ctx, `释放 (${x.toFixed(0)}, ${y.toFixed(0)})`, gx, gy - 10, '#35F2A0', 'rgba(11,16,20,0.94)');
     }
   }
 }
@@ -1399,7 +1496,7 @@ function renderAimPhase(box) {
   let sign = state.releasePoint && state.releasePoint.sign ? state.releasePoint.sign : 1;
   box.innerHTML = `<div class="phase-card wide aim-card">
     <h2>① 输入发射坐标</h2>
-    <p>以你自己为原点 O：先输入 <b>X 坐标</b>（范围 −${R} ~ +${R}），再从两个对应的 <b>Y 坐标</b> 中选一个。炮弹发射前沿圆周顺时针旋转。</p>
+    <p>以你自己为原点 O：先输入 <b>X 坐标</b>（范围 −${R} ~ +${R}），再从两个对应的 <b>Y 坐标</b> 中选一个。橙色炮弹正沿圆周<b>顺时针</b>绕行，箭头表示此刻释放时的飞出方向。</p>
     <div class="form-row aim-row">
       <label>X 坐标（−${R} ~ +${R}）
         <input type="number" id="release-x" min="${-R}" max="${R}" step="1" value="0">
