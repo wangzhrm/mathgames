@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>粒子加速炮 · Particle Cannon</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+/* ============================================================
+ * 粒子加速炮 · Retro-futuristic 雷达示波器风格
+ * 配色：深空底 #0B1014 / 雷达绿 #35F2A0 / 警示橙 #FF7A45 /
+ *       轨迹青 #46CBD9 / 纸白 #E8F0EE
+ * 字体：Orbitron（标题/数字） / Space Mono（正文/终端）
+ * ============================================================ */
+:root {
+  --bg: #0B1014;
+  --bg-2: #101920;
+  --panel: #131E25;
+  --line: rgba(53, 242, 160, 0.16);
+  --green: #35F2A0;
+  --orange: #FF7A45;
+  --cyan: #46CBD9;
+  --paper: #E8F0EE;
+  --muted: #8BA39E;
+  --danger: #FF5470;
+  --font-display: 'Orbitron', 'Space Mono', monospace;
+  --font-body: 'Space Mono', monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(circle at 12% 8%, rgba(53,242,160,0.06), transparent 32%),
+    radial-gradient(circle at 88% 92%, rgba(70,203,217,0.05), transparent 34%),
+    var(--bg);
+  color: var(--paper);
+  font-family: var(--font-body);
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.hidden { display: none !important; }
+button, input, select { font-family: var(--font-body); }
+::selection { background: var(--green); color: var(--bg); }
+
+/* ---------------- 通用按钮 ---------------- */
+.btn {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--paper);
+  padding: 10px 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: all .16s ease;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+.btn:hover { border-color: var(--green); color: var(--green); box-shadow: 0 0 14px rgba(53,242,160,.12); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--green); color: var(--bg); border-color: var(--green); }
+.btn.primary:hover { box-shadow: 0 0 20px rgba(53,242,160,.35); }
+.btn.danger { border-color: var(--orange); color: var(--orange); }
+.btn.danger:hover { background: var(--orange); color: var(--bg); box-shadow: 0 0 18px rgba(255,122,69,.3); }
+.btn.ghost:hover { border-color: var(--cyan); color: var(--cyan); }
+.btn.block { width: 100%; }
+.btn.tiny { padding: 5px 10px; font-size: 10px; }
+input, select {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--paper);
+  padding: 10px 12px;
+  outline: none;
+  transition: border-color .16s ease;
+}
+input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rgba(53,242,160,.08); }
+
+/* ---------------- 配置引导 ---------------- */
+.key-guide { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.guide-card {
+  max-width: 620px; width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 36px 40px;
+  border-left: 3px solid var(--orange);
+}
+.guide-mark, .brand-mark {
+  display: inline-grid; place-items: center;
+  width: 54px; height: 54px;
+  border: 2px solid var(--green);
+  color: var(--green);
+  font-family: var(--font-display);
+  font-weight: 900; font-size: 18px;
+  margin-bottom: 18px;
+}
+.guide-card h1 { font-family: var(--font-display); font-size: 22px; margin: 0 0 16px; }
+.guide-card p { color: var(--muted); line-height: 1.7; }
+.guide-card code { color: var(--cyan); background: var(--bg); padding: 1px 6px; }
+.guide-card ol { color: var(--paper); line-height: 2; }
+.guide-note { font-size: 11px; color: var(--muted); word-break: break-all; }
+.key-entry { display: flex; gap: 10px; margin: 18px 0 14px; }
+.key-entry input { flex: 1; min-width: 0; }
+.key-entry .btn { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 640px) { .key-entry { flex-direction: column; } .key-entry .btn { width: 100%; } }
+
+/* ---------------- 登录 ---------------- */
+.login-view { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-grid {
+  display: grid; grid-template-columns: 1.1fr 0.9fr;
+  max-width: 980px; width: 100%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0,0,0,.5);
+}
+.login-brand { padding: 52px 48px; border-right: 1px solid var(--line); position: relative; overflow: hidden; }
+.login-brand::after {
+  content: ''; position: absolute; right: -80px; bottom: -80px;
+  width: 260px; height: 260px; border: 1px solid var(--line); border-radius: 50%;
+  box-shadow: 0 0 0 40px rgba(53,242,160,.02), 0 0 0 80px rgba(53,242,160,.015);
+}
+.login-brand h1 { font-family: var(--font-display); font-size: 36px; margin: 0; letter-spacing: -0.03em; }
+.brand-sub { color: var(--green); letter-spacing: 0.28em; font-size: 11px; margin: 6px 0 22px; }
+.brand-line { width: 56px; height: 3px; background: var(--orange); margin-bottom: 22px; }
+.brand-desc { color: var(--paper); font-size: 14px; margin-bottom: 18px; }
+.brand-feats { list-style: none; padding: 0; margin: 0; color: var(--muted); font-size: 12px; line-height: 2.1; }
+.brand-feats li::before { content: '▸ '; color: var(--cyan); }
+.login-form-wrap { padding: 52px 44px; display: grid; place-items: center; }
+.login-form { width: 100%; }
+.login-form h2 { font-family: var(--font-display); font-size: 22px; margin: 0 0 28px; }
+.login-form label { display: block; margin-bottom: 18px; color: var(--muted); font-size: 12px; }
+.login-form label input { margin-top: 8px; }
+.login-form .btn { margin-top: 8px; padding: 13px; }
+.login-hint { color: var(--muted); font-size: 11px; margin-top: 18px; line-height: 1.6; }
+
+/* ---------------- 顶栏 ---------------- */
+.game-view { min-height: 100vh; display: flex; flex-direction: column; }
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; padding: 12px 22px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(19,30,37,.85);
+  backdrop-filter: blur(8px);
+}
+.topbar-left, .topbar-center, .topbar-right { display: flex; align-items: center; gap: 12px; }
+.brand-mini { display: grid; place-items: center; width: 30px; height: 30px; border: 2px solid var(--green); color: var(--green); font-family: var(--font-display); font-weight: 900; font-size: 11px; }
+.topbar-title { font-family: var(--font-display); font-weight: 700; font-size: 15px; }
+.badge { border: 1px solid var(--line); padding: 5px 10px; font-size: 11px; color: var(--cyan); }
+.badge.phase { color: var(--orange); border-color: rgba(255,122,69,.35); }
+.timer-label { color: var(--muted); font-size: 11px; }
+.timer { font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--green); min-width: 58px; text-align: center; }
+.whoami { color: var(--muted); font-size: 12px; border-left: 1px solid var(--line); padding-left: 12px; }
+
+/* ---------------- 布局 ---------------- */
+.layout { flex: 1; display: grid; grid-template-columns: 240px 1fr; gap: 18px; padding: 18px 22px; min-height: 0; }
+.sidebar { background: var(--panel); border: 1px solid var(--line); padding: 18px; }
+.panel-title { font-family: var(--font-display); font-size: 13px; margin: 0 0 18px; color: var(--green); letter-spacing: 0.08em; }
+.player-list { display: flex; flex-direction: column; gap: 6px; }
+.player-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 10px; background: var(--bg); border-left: 2px solid transparent; }
+.player-row.me { border-left-color: var(--green); background: rgba(53,242,160,.06); }
+.player-name { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.player-name em { color: var(--green); font-style: normal; font-size: 10px; }
+.player-score { font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--paper); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #3A4A48; display: inline-block; }
+.dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.score-rule { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 2.2; }
+.rule-dot { width: 8px; height: 8px; display: inline-block; margin-right: 8px; }
+.rule-dot.green { background: var(--green); }
+.rule-dot.orange { background: var(--orange); }
+
+/* ---------------- 战场 ---------------- */
+.stage { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.canvas-wrap { position: relative; flex: 1; min-height: 380px; border: 1px solid var(--line); background: var(--bg); }
+#battlefield { width: 100%; height: 100%; display: block; }
+.canvas-caption { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 10px; letter-spacing: 0.1em; }
+
+/* ---------------- 阶段面板 ---------------- */
+.phase-panel { min-height: 150px; }
+.phase-card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--green); padding: 20px 24px; }
+.phase-card.wide { border-left-color: var(--orange); }
+.phase-card h2 { font-family: var(--font-display); font-size: 17px; margin: 0 0 10px; }
+.phase-card p { color: var(--muted); margin: 6px 0 14px; line-height: 1.7; }
+.phase-card p b { color: var(--cyan); }
+.hint { color: var(--muted) !important; font-size: 11px; margin-top: 10px !important; }
+
+.choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+.choice-btn { display: flex; flex-direction: column; gap: 8px; text-align: left; padding: 18px; background: var(--bg); border: 1px solid var(--line); color: var(--paper); cursor: pointer; transition: all .16s ease; }
+.choice-btn:hover { border-color: var(--green); box-shadow: 0 0 16px rgba(53,242,160,.12); transform: translateY(-2px); }
+.choice-btn.attack:hover { border-color: var(--orange); box-shadow: 0 0 16px rgba(255,122,69,.14); }
+.choice-title { font-family: var(--font-display); font-size: 16px; font-weight: 700; color: var(--green); }
+.choice-btn.attack .choice-title { color: var(--orange); }
+.choice-desc { color: var(--muted); font-size: 11px; line-height: 1.6; }
+
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.form-row label, .field-grid label { display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: 11px; }
+.form-actions { display: flex; gap: 10px; margin-top: 16px; }
+
+.reveal-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
+.reveal-row { display: flex; align-items: center; gap: 12px; background: var(--bg); padding: 10px 12px; font-size: 12px; }
+.reveal-shooter { color: var(--cyan); min-width: 100px; }
+.reveal-arrow { color: var(--muted); }
+.reveal-hit { color: var(--muted); }
+.reveal-hit.hit { color: var(--orange); font-weight: 700; }
+
+/* ---------------- 设置按钮 & 抽屉 ---------------- */
+.settings-fab {
+  position: fixed; right: 26px; bottom: 26px; z-index: 40;
+  width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--orange); color: var(--bg);
+  border: none; cursor: pointer;
+  box-shadow: 0 8px 24px rgba(255,122,69,.35);
+  transition: transform .16s ease;
+}
+.settings-fab:hover { transform: rotate(45deg) scale(1.06); }
+.backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 50; opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+.backdrop.show { opacity: 1; pointer-events: auto; }
+.drawer {
+  position: fixed; top: 0; right: 0; height: 100%; width: 420px; max-width: 92vw; z-index: 60;
+  background: var(--bg-2); border-left: 1px solid var(--line);
+  transform: translateX(105%); transition: transform .25s ease;
+  display: flex; flex-direction: column;
+}
+.drawer.open { transform: translateX(0); }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--line); }
+.drawer-head h2 { font-family: var(--font-display); font-size: 16px; margin: 0; color: var(--orange); }
+.icon-btn { background: none; border: none; color: var(--muted); font-size: 26px; cursor: pointer; line-height: 1; }
+.icon-btn:hover { color: var(--paper); }
+.drawer-body { padding: 20px 22px; overflow-y: auto; }
+.setting-section { margin-bottom: 28px; }
+.setting-section h3 { font-family: var(--font-display); font-size: 12px; color: var(--green); letter-spacing: 0.1em; margin: 0 0 14px; }
+.field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.student-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 14px; }
+.student-table th { text-align: left; color: var(--muted); font-weight: 400; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.student-table td { padding: 8px 6px; border-bottom: 1px solid rgba(53,242,160,.07); }
+.student-table td.empty { color: var(--muted); text-align: center; padding: 18px; }
+.add-student { display: flex; flex-direction: column; gap: 8px; }
+.add-student input { font-size: 12px; }
+
+/* ---------------- Toast ---------------- */
+.toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px);
+  background: var(--panel); border: 1px solid var(--line); color: var(--paper);
+  padding: 12px 22px; font-size: 12px; z-index: 100;
+  opacity: 0; pointer-events: none; transition: all .2s ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.success { border-left: 3px solid var(--green); }
+.toast.error { border-left: 3px solid var(--danger); }
+.toast.info { border-left: 3px solid var(--cyan); }
+
+/* ---------------- 响应式 ---------------- */
+@media (max-width: 1024px) {
+  .login-grid { grid-template-columns: 1fr; }
+  .login-brand { border-right: none; border-bottom: 1px solid var(--line); padding: 34px; }
+  .login-form-wrap { padding: 34px; }
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { order: 2; }
+  .topbar-center .badge { display: none; }
+}
+@media (max-width: 640px) {
+  body { font-size: 13px; }
+  .topbar { flex-wrap: wrap; }
+  .topbar-right { width: 100%; justify-content: space-between; }
+  .choice-grid, .form-row, .field-grid { grid-template-columns: 1fr; }
+  .login-brand h1 { font-size: 28px; }
+  .canvas-wrap { min-height: 300px; }
+}
+
+</style>
+  <!-- CloudBase JS SDK v3 -->
+  <script src="https://static.cloudbase.net/cloudbase-js-sdk/3.11.3/cloudbase.full.js"></script>
+</head>
+<body>
+
+<!-- ============ 配置引导（无 key 时显示） ============ -->
+<section id="key-guide" class="key-guide hidden">
+  <div class="guide-card">
+    <div class="guide-mark">PC</div>
+    <h1>还差一步：填入 Publishable Key</h1>
+    <p>把 CloudBase 环境的 publishable key 粘贴到下面，浏览器会记住它，以后打开本页无需再填。</p>
+    <div class="key-entry">
+      <input id="key-input" type="text" placeholder="粘贴 Publishable Key" autocomplete="off">
+      <button id="btn-save-key" class="btn primary" type="button">保存并进入</button>
+    </div>
+    <p class="guide-note">也可以直接改 <code>config.js</code> 里的 <code>PUBLISHABLE_KEY</code>，效果相同。</p>
+    <ol>
+      <li>打开云开发控制台 → 环境 <code>civil-prawn</code> → <b>API Key 配置</b></li>
+      <li>复制 <b>Publishable Key</b>（以 <code>pk_</code> 或类似开头）</li>
+      <li>粘贴到 <code>config.js</code> 的 <code>PUBLISHABLE_KEY: '...'</code></li>
+    </ol>
+    <p class="guide-note">控制台地址：https://tcb.cloud.tencent.com/dev?envId=civil-prawn-d0gflguvzee35fad8#/env/apikey</p>
+  </div>
+</section>
+
+<!-- ============ 登录 ============ -->
+<section id="login-view" class="login-view hidden">
+  <div class="login-grid">
+    <div class="login-brand">
+      <div class="brand-mark">PC</div>
+      <h1>粒子加速炮</h1>
+      <p class="brand-sub">PARTICLE CANNON ARENA</p>
+      <div class="brand-line"></div>
+      <p class="brand-desc">圆形炮台 · 切线打击 · 多回合策略对战</p>
+      <ul class="brand-feats">
+        <li>每人位于炮台圆心，选择圆周释放点</li>
+        <li>炮弹沿切线飞出，命中对手即得分</li>
+        <li>老师可配置轮数、误差与学生账号</li>
+      </ul>
+    </div>
+    <div class="login-form-wrap">
+      <form class="login-form" onsubmit="return false">
+        <h2>进入战场</h2>
+        <label>账号
+          <input id="login-user" type="text" autocomplete="username" placeholder="请输入账号">
+        </label>
+        <label>密码
+          <input id="login-pass" type="password" autocomplete="current-password" placeholder="请输入密码">
+        </label>
+        <button id="login-btn" class="btn primary block" type="button">进入战场</button>
+        <p class="login-hint">学生账号由老师在设置中创建</p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 游戏 ============ -->
+<section id="game-view" class="game-view hidden">
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="brand-mini">PC</span>
+      <span class="topbar-title">粒子加速炮</span>
+    </div>
+    <div class="topbar-center">
+      <span id="round-badge" class="badge">第 0 / 0 轮</span>
+      <span id="phase-badge" class="badge phase">待命</span>
+      <span id="tolerance-badge" class="badge">误差 ±0</span>
+    </div>
+    <div class="topbar-right">
+      <span class="timer-label">剩余</span>
+      <span id="timer" class="timer">--:--</span>
+      <span id="who-am-i" class="whoami"></span>
+      <button id="logout-btn" class="btn tiny ghost">退出</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <h3 class="panel-title">战场榜单</h3>
+      <div id="player-list" class="player-list"></div>
+      <div class="score-rule">
+        <div><span class="rule-dot green"></span> 初始 100 分</div>
+        <div><span class="rule-dot orange"></span> 命中 +10 / 被击中 −10</div>
+      </div>
+    </aside>
+
+    <main class="stage">
+      <div class="canvas-wrap">
+        <canvas id="battlefield"></canvas>
+        <div class="canvas-caption">战场视图 · 虚线圈为各玩家炮台</div>
+      </div>
+      <div id="phase-panel" class="phase-panel"></div>
+    </main>
+  </div>
+
+  <!-- 右下角老师设置按钮 -->
+  <button id="settings-fab" class="settings-fab" title="老师设置" style="display:none">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  </button>
+
+  <!-- 设置抽屉 -->
+  <div id="settings-backdrop" class="backdrop"></div>
+  <aside id="settings-drawer" class="drawer">
+    <div class="drawer-head">
+      <h2>老师设置</h2>
+      <button id="settings-close" class="icon-btn" aria-label="关闭">×</button>
+    </div>
+    <div class="drawer-body">
+      <section class="setting-section">
+        <h3>回合参数</h3>
+        <div class="field-grid">
+          <label>总轮数<input id="setting-rounds" type="number" min="1" max="50" value="5"></label>
+          <label>命中误差 (px)<input id="setting-tolerance" type="number" min="1" value="24"></label>
+          <label>瞄准时长 (秒)<input id="setting-aim" type="number" min="10" value="120"></label>
+          <label>炮台半径 (px)<input id="setting-orbit" type="number" min="40" value="150"></label>
+        </div>
+        <button id="btn-save-settings" class="btn primary block">保存参数</button>
+      </section>
+
+      <section class="setting-section">
+        <h3>学生账号</h3>
+        <table class="student-table">
+          <thead><tr><th>账号</th><th>显示名</th><th>分数</th><th>操作</th></tr></thead>
+          <tbody id="student-table"></tbody>
+        </table>
+        <div class="add-student">
+          <input id="new-student-user" type="text" placeholder="学生账号">
+          <input id="new-student-pass" type="text" placeholder="密码(≥6位)">
+          <input id="new-student-name" type="text" placeholder="显示名">
+          <button id="btn-add-student" class="btn ghost block">添加学生</button>
+        </div>
+      </section>
+
+      <section class="setting-section">
+        <h3>游戏控制</h3>
+        <button id="btn-start-game" class="btn danger block">开始新游戏（重置分数与位置）</button>
+        <p class="hint">开始游戏会重置所有人分数为 100，并把玩家随机分布到战场四周。</p>
+      </section>
+    </div>
+  </aside>
+</section>
+
+<div id="toast" class="toast"></div>
+<script type="module">
+/* config */
+/* ============================================================
+ * 粒子加速炮 · 运行配置
+ * ------------------------------------------------------------
+ * Publishable Key 已自动配置（匿名公开密钥，可安全写在前端）。
+ * 环境：civil-prawn
+ * ============================================================ */
+const CONFIG = {
+  env: 'civil-prawn-d0gflguvzee35fad8',
+  region: 'ap-shanghai',
+  // Publishable Key（已自动配置，无需手动填写）
+  PUBLISHABLE_KEY: 'eyWycHwjTsFOAmO2VkQqMplkNJK3RxOzV9AxQdLuSKS8MihrKEDzOv16SEA7ANQ5IBH6DNmcCYZwWAI4.fqTtd9NgTwFeoQPeftajI5GxpscpFNLvQSbgWPWeN5YqE1I1veXvRdMpNUF6RvLcBCCtUR8ybVCqKdIyGt9qtJmgcTPxE8RoxWHuy9UxMURnMgCufQSdQwV5XnK1PeRtn65nGLPpeQEbWeKwbWAtzJ5fxfA1hn0tYJvtiZu6vjirUMS3CkYqAUFrUnN9lHO0COP7GTu4ZXoAlppwMD3AlioXaq7QYakYwDjSYMpi12fRLB0RibAQCzTEVP6YBGjJhh8RRgKK3zlE9ieERIwbA4iOLCeAoblSp7adOIfmoaDCEICxKBREeFmBpL7grWaCd0ziTYeYyPQjg4qaN9rrKYmYOZdM57fPLW5CpJdp361aQ24wgTtSsQxu5qjN2CifRYoDsBlwSYrrV9vmnQ7kr3eJIqynFu6fvyxNSU5NdPpFUGuSc3qiELjLubgdPgerHBdet3fRbHEuMCvfWMqQUMbXByeoHH3ZHCcv5asBaifEF6yvbGdLgpyR4Scj532qG33suS4mLW7ACvaAREpI73naTJmLUSdBtw6GkJmf8QdTERxMnsvIN0mpyoym2HqTyxdkZVceexbFOCpPishRsQzt864wY03pmFvmOdvcQCbfk1aWWKmCHM3CAX4uiAxHF4fSwbeMQ2teuwqc0UlUs9aPqJrGINbwGmmHHL8YlFaRiIaqHFzxB51bHIiUdqfL3txAJ67K8FpCQYgIKNsx38wyPY8JJ7bTUPirU0yXyYkaMAisV.gaqnauiL0I3JSmMhx4-y6yqV0V4K0NQDfJS8XtXno21R_k3qvnFyLnqfUz0fOwZutxUeAjcI1dpO8S7dZaeyt5-k66b6U0DnI3QvO65hubMy0DtLi564g0rDjZ8S2IEd8FdTCobnvKqs1Fp4-YjqXnQWeA4DOvDPl-o8n2LIp4ULsOKt7ESRt4PWCZH41RFwFQgxrsMxWqP-F3KU0Xy1z2FUCUTABKGNLROWp2NpSjl0gKS9dPCzYsGt9kdN1cPpXyeSEc2W5D4MbdumZT_1N4EECEv8CGMBzjgIU0jqLUVN7yNQgdBoKVRXXUSITlnH-gIuPxjNESeND1Rd6r28Ad',
+  // 加盐值：与数据库里 pass_hash 的 sha256('pc2026'+密码) 保持一致
+  SALT: 'pc2026',
+};
+
+// 战场逻辑坐标系：一个固定画布，玩家分布四周，炮台绕各自玩家旋转
+const WORLD = {
+  width: 1000,
+  height: 700,
+  // 炮台半径（默认，老师可在设置里覆盖；见 game_config.orbit_radius）
+  defaultOrbit: 150,
+};
+
+/* db */
+/* ============================================================
+ * 数据访问层 —— 基于 CloudBase JS SDK v3 (app.rdb(), Supabase 风格)
+ * 自建账号表模型：账号密码存在 game_accounts 表，加盐 SHA-256 校验
+ * ============================================================ */
+
+let app = null;
+let db = null;
+let ready = false;
+
+async function initCloud(keyOverride) {
+  // key 已内置在 config.js；keyOverride 仅作为备用
+  const key = keyOverride || CONFIG.PUBLISHABLE_KEY;
+  if (!key || key.startsWith('PASTE_')) {
+    throw new Error('NO_KEY');
+  }
+  // cloudbase 是 CDN 脚本注入的全局对象
+  app = window.cloudbase.init({
+    env: CONFIG.env,
+    region: CONFIG.region,
+    accessKey: key,
+    auth: { detectSessionInUrl: true },
+  });
+  // RLS 策略基于 anon 角色，必须先建立匿名会话才能读写数据库
+  try {
+    await app.auth.signInAnonymously();
+  } catch (_) {
+    // 若已有会话则忽略
+  }
+  db = app.rdb();
+  ready = true;
+  return app;
+}
+
+function isReady() {
+  return ready;
+}
+
+function guard() {
+  if (!ready) throw new Error('云环境未初始化');
+}
+
+/* ---------- 密码哈希：sha256(salt + password) ---------- */
+async function hashPassword(password) {
+  const bytes = new TextEncoder().encode(CONFIG.SALT + password);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/* ---------- 登录：查账号表比对哈希 ---------- */
+async function login(username, password) {
+  guard();
+  const name = String(username || '').trim();
+  if (!name) return { ok: false, message: '请输入账号' };
+  const { data, error } = await db
+    .from('game_accounts')
+    .select('username, pass_hash, role, display_name, score')
+    .eq('username', name)
+    .limit(1);
+  if (error) return { ok: false, message: error.message };
+  if (!data || data.length === 0) return { ok: false, message: '账号或密码错误' };
+  const row = data[0];
+  const hash = await hashPassword(password);
+  if (hash !== row.pass_hash) return { ok: false, message: '账号或密码错误' };
+  return { ok: true, account: { username: row.username, role: row.role, displayName: row.display_name } };
+}
+
+/* ---------- 账号管理（老师端） ---------- */
+async function listAccounts() {
+  guard();
+  const { data, error } = await db
+    .from('game_accounts')
+    .select('username, role, display_name, score, pos_x, pos_y, is_online')
+    .order('role', { ascending: false })
+    .order('username', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
+async function createStudent(username, password, displayName) {
+  guard();
+  const name = String(username || '').trim();
+  if (!name) return { ok: false, message: '请输入学生账号' };
+  const pass = String(password || '');
+  if (pass.length < 6) return { ok: false, message: '密码至少 6 位' };
+  const { data: exist } = await db
+    .from('game_accounts')
+    .select('username')
+    .eq('username', name)
+    .limit(1);
+  if (exist && exist.length > 0) return { ok: false, message: '该账号已存在' };
+  const passHash = await hashPassword(pass);
+  const { error } = await db.from('game_accounts').insert({
+    username: name,
+    pass_hash: passHash,
+    role: 'student',
+    display_name: String(displayName || name).trim() || name,
+    score: 100,
+  });
+  if (error) return { ok: false, message: error.message };
+  return { ok: true };
+}
+
+async function deleteStudent(username) {
+  guard();
+  const { error } = await db.from('game_accounts').delete().eq('username', username).eq('role', 'student');
+  if (error) throw error;
+  // 清理该学生的决策记录
+  await db.from('game_decisions').delete().eq('username', username);
+}
+
+async function resetAllScores() {
+  guard();
+  const { error } = await db.from('game_accounts').update({ score: 100 }).gte('score', -100000);
+  if (error) throw error;
+}
+
+/* ---------- 游戏配置 ---------- */
+async function getConfig() {
+  guard();
+  const { data, error } = await db.from('game_config').select('*').eq('id', 1).limit(1);
+  if (error) throw error;
+  return data && data[0] ? data[0] : null;
+}
+
+async function updateConfig(patch) {
+  guard();
+  const { error } = await db.from('game_config').update(patch).eq('id', 1);
+  if (error) throw error;
+}
+
+/* ---------- 玩家 ---------- */
+async function getPlayers() {
+  guard();
+  const { data, error } = await db
+    .from('game_accounts')
+    .select('username, role, display_name, score, pos_x, pos_y, is_online')
+    .order('username', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
+async function setOnline(username, online) {
+  guard();
+  await db.from('game_accounts').update({ is_online: online, updated_at: new Date().toISOString() }).eq('username', username);
+}
+
+async function assignPositions(positions) {
+  guard();
+  // positions: [{ username, pos_x, pos_y }]
+  for (const p of positions) {
+    await db
+      .from('game_accounts')
+      .update({ pos_x: p.pos_x, pos_y: p.pos_y, updated_at: new Date().toISOString() })
+      .eq('username', p.username);
+  }
+}
+
+async function addScore(username, delta) {
+  guard();
+  // 读取当前分数再写回（课堂规模并发低，可接受）
+  const { data } = await db.from('game_accounts').select('score').eq('username', username).limit(1);
+  if (!data || !data[0]) return;
+  const next = Number(data[0].score) + delta;
+  await db.from('game_accounts').update({ score: next, updated_at: new Date().toISOString() }).eq('username', username);
+}
+
+/* ---------- 回合决策 ---------- */
+async function getDecisions(round) {
+  guard();
+  const { data, error } = await db.from('game_decisions').select('*').eq('round', round);
+  if (error) throw error;
+  return data || [];
+}
+
+async function upsertDecision(username, round, patch) {
+  guard();
+  const payload = { username, round, ...patch, updated_at: new Date().toISOString() };
+  const { error } = await db.from('game_decisions').upsert(payload, { onConflict: 'username,round' });
+  if (error) throw error;
+}
+
+async function clearDecisions(round) {
+  guard();
+  await db.from('game_decisions').delete().eq('round', round);
+}
+
+/* ---------- 阶段推进（CAS，避免多端重复结算） ---------- */
+async function advancePhase(from, to, extra = {}) {
+  guard();
+  const { data, error } = await db
+    .from('game_config')
+    .update({ phase: to, ...extra, updated_at: new Date().toISOString() })
+    .eq('id', 1)
+    .eq('phase', from)
+    .select();
+  if (error) throw error;
+  // 只有真正把 phase 从 from 改成 to 的客户端拿到 data，其他并发客户端拿到空数组
+  return Array.isArray(data) && data.length > 0;
+}
+
+async function setConfigFields(patch) {
+  guard();
+  const { error } = await db.from('game_config').update(patch).eq('id', 1);
+  if (error) throw error;
+}
+
+const DB = { initCloud, isReady, hashPassword, login, listAccounts, createStudent, deleteStudent, resetAllScores, getConfig, updateConfig, getPlayers, setOnline, assignPositions, addScore, getDecisions, upsertDecision, clearDecisions, advancePhase, setConfigFields };
+/* game */
+/* ============================================================
+ * 游戏核心逻辑：粒子加速炮的几何与命中判定
+ *
+ * 坐标约定（全局战场坐标，单位 px）：
+ *   - 每个玩家 P 是"粒子加速炮"的圆心，炮弹在半径 R 的圆周上做圆周运动
+ *   - 学生以学生本人为坐标原点输入释放点 (x, y)
+ *   - 释放点在圆周上：x² + y² = R²
+ *   - 学生输入 x，则 y = ±√(R² - x²)，再选 y 的正负（二选一）
+ *   - 释放后炮弹沿该点切线方向做直线运动
+ *   - 切线方向 d = (-y, x)/R  （逆时针旋转方向的切线）
+ *   - 全局释放点 = 玩家位置 + (x, y)
+ *   - 命中：另一玩家 Q 到射线（起点=全局释放点，方向=d）的距离 <= 误差
+ * ============================================================ */
+
+/* 给定 x 与半径 R，返回 y 的两个候选值 */
+function candidateYs(x, R) {
+  const ax = Math.min(Math.abs(x), R);
+  const y = Math.sqrt(Math.max(0, R * R - ax * ax));
+  return [y, -y];
+}
+
+/* 计算释放点与切线方向（相对坐标 x,y 是学生相对自己的原点） */
+function shotGeometry(x, y, R) {
+  // 归一化到圆周上，防止舍入误差
+  let len = Math.hypot(x, y);
+  if (len < 1e-9) return null;
+  const ux = x / len;
+  const uy = y / len;
+  // 逆时针切线方向：把径向向量 (-uy, ux)
+  return {
+    rx: ux * R, // 释放点相对坐标（圆周上）
+    ry: uy * R,
+    dx: -uy, // 切线方向（单位向量）
+    dy: ux,
+  };
+}
+
+/* 点到射线的距离；返回 { dist, t }，t<0 表示在射线反方向（不会命中） */
+function pointToRay(px, py, dx, dy, qx, qy) {
+  const vx = qx - px;
+  const vy = qy - py;
+  const t = vx * dx + vy * dy;
+  if (t < 0) {
+    return { dist: Math.hypot(vx, vy), t };
+  }
+  const cx = px + t * dx;
+  const cy = py + t * dy;
+  return { dist: Math.hypot(qx - cx, qy - cy), t };
+}
+
+/* 判断一条炮弹射线命中哪些玩家
+ * shooter: 射手账号
+ * geom: shotGeometry 结果（相对坐标）
+ * shooterPos: {x,y} 射手全局位置
+ * players: [{username, pos_x, pos_y}]
+ * tolerance: 命中误差半径
+ * 返回：[{ username, dist }]
+ */
+function resolveHits(shooter, geom, shooterPos, players, tolerance) {
+  const originX = Number(shooterPos.x) + geom.rx;
+  const originY = Number(shooterPos.y) + geom.ry;
+  const hits = [];
+  for (const p of players) {
+    if (p.username === shooter) continue;
+    // 老师是裁判/观众，不参与命中判定（老数据可能没有 role 字段，默认视为学生）
+    if (p.role && p.role !== 'student') continue;
+    const qx = Number(p.pos_x);
+    const qy = Number(p.pos_y);
+    const { dist } = pointToRay(originX, originY, geom.dx, geom.dy, qx, qy);
+    if (dist <= tolerance) {
+      hits.push({ username: p.username, dist: Math.round(dist * 10) / 10 });
+    }
+  }
+  return hits;
+}
+
+/* 把玩家尽量均匀分布在场地四周（圆周 + 抖动）
+ * players: [{username, role}]
+ * 返回 [{username, x, y}]
+ */
+function distributeAroundEdge(players, worldWidth, worldHeight) {
+  const students = players.filter((p) => p.role === 'student');
+  const n = students.length;
+  const cx = worldWidth / 2;
+  const cy = worldHeight / 2;
+  const rx = worldWidth / 2 * 0.82;
+  const ry = worldHeight / 2 * 0.82;
+  // 固定种子打乱，保证同一次计算各端一致（这里用账号字符和作为种子）
+  const jitter = (i) => {
+    const code = students[i].username.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+    return ((code % 100) / 100 - 0.5) * 0.35; // ±0.175 弧度抖动
+  };
+  return students.map((p, i) => {
+    const angle = (i / Math.max(1, n)) * Math.PI * 2 + jitter(i) - Math.PI / 2;
+    return {
+      username: p.username,
+      x: Math.round(cx + rx * Math.cos(angle)),
+      y: Math.round(cy + ry * Math.sin(angle)),
+    };
+  });
+}
+
+/* 老师位置：固定在场地中心偏上，不参与对战（不计入命中目标） */
+function teacherPosition(worldWidth, worldHeight) {
+  return { x: worldWidth / 2, y: worldHeight / 2 };
+}
+
+/* 计算某回合全部炮弹的命中与分数变化
+ * decisions: [{username, decision, release_x, release_y, dir_x, dir_y}]
+ * players: [{username, pos_x, pos_y, role}]
+ * radius, tolerance
+ * 返回 { hitsByShooter: {username:[{username,dist}]}, scoreDelta: {username:number}, details:[...] }
+ */
+function settleRound(decisions, players, radius, tolerance) {
+  const attacks = decisions.filter(
+    (d) => d.decision === 'attack' && d.release_x != null && d.release_y != null
+  );
+  const hitsByShooter = {};
+  const scoreDelta = {};
+  const details = [];
+
+  for (const d of attacks) {
+    const shooter = d.username;
+    const sp = players.find((p) => p.username === shooter);
+    if (!sp) continue;
+    const geom =
+      d.dir_x != null && d.dir_y != null
+        ? { rx: Number(d.release_x), ry: Number(d.release_y), dx: Number(d.dir_x), dy: Number(d.dir_y) }
+        : shotGeometry(Number(d.release_x), Number(d.release_y), radius);
+    if (!geom) continue;
+    const hits = resolveHits(shooter, geom, { x: sp.pos_x, y: sp.pos_y }, players, tolerance);
+    hitsByShooter[shooter] = hits;
+    scoreDelta[shooter] = (scoreDelta[shooter] || 0) + hits.length * 10;
+    for (const h of hits) {
+      scoreDelta[h.username] = (scoreDelta[h.username] || 0) - 10;
+    }
+    details.push({
+      shooter,
+      release: { x: Number(d.release_x), y: Number(d.release_y) },
+      dir: { x: geom.dx, y: geom.dy },
+      origin: { x: Number(sp.pos_x) + geom.rx, y: Number(sp.pos_y) + geom.ry },
+      hits,
+    });
+  }
+  return { hitsByShooter, scoreDelta, details };
+}
+
+const G = { candidateYs, shotGeometry, pointToRay, resolveHits, distributeAroundEdge, teacherPosition, settleRound };
+/* app */
+/* ============================================================
+ * 粒子加速炮 · 主应用
+ * 登录 → 老师设置（右下角） / 学生游戏
+ * 回合：选择移动/攻击 → 全体定位 → 2分钟输入释放点 → 揭晓轨迹与分数
+ * ============================================================ */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const state = {
+  account: null, // { username, role, displayName }
+  config: null,
+  players: [],
+  decisions: [],
+  releasePoint: null, // { x, y, sign }
+  timerId: null,
+  pollId: null,
+  view: 'login', // login | game
+};
+
+/* ---------------- 工具 ---------------- */
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function toast(msg, kind = 'info') {
+  const box = $('#toast');
+  box.textContent = msg;
+  box.className = `toast show ${kind}`;
+  clearTimeout(box._t);
+  box._t = setTimeout(() => (box.className = 'toast'), 2600);
+}
+
+function nowISO() {
+  return new Date().toISOString();
+}
+
+function fmtClock(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+/* ---------------- 初始化 ---------------- */
+async function boot() {
+  try {
+    await DB.initCloud();
+  } catch (e) {
+    if (e.message === 'NO_KEY') {
+      showKeyGuide();
+      return;
+    }
+    toast('云环境初始化失败：' + e.message, 'error');
+    return;
+  }
+  // 恢复会话
+  const saved = localStorage.getItem('pc_session');
+  if (saved) {
+    try {
+      const acc = JSON.parse(saved);
+      state.account = acc;
+      await enterGame();
+      return;
+    } catch (_) {
+      localStorage.removeItem('pc_session');
+    }
+  }
+  showLogin();
+}
+
+function showKeyGuide() {
+  $('#login-view').classList.add('hidden');
+  $('#game-view').classList.add('hidden');
+  const guide = $('#key-guide');
+  guide.classList.remove('hidden');
+
+  const input = $('#key-input');
+  const btn = $('#btn-save-key');
+  if (btn && !btn._bound) {
+    btn._bound = true;
+    btn.onclick = () => {
+      const v = String(input.value || '').trim();
+      if (!v || v.startsWith('PASTE_')) {
+        toast('请先粘贴 Publishable Key', 'error');
+        return;
+      }
+      localStorage.setItem('pc_publishable_key', v);
+      toast('已保存，正在初始化…', 'success');
+      boot();
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') btn.click(); });
+  }
+}
+
+/* ---------------- 登录 ---------------- */
+function showLogin() {
+  state.view = 'login';
+  $('#login-view').classList.remove('hidden');
+  $('#game-view').classList.add('hidden');
+}
+
+async function doLogin() {
+  const username = $('#login-user').value;
+  const password = $('#login-pass').value;
+  const btn = $('#login-btn');
+  btn.disabled = true;
+  btn.textContent = '校验中…';
+  try {
+    const res = await DB.login(username, password);
+    if (!res.ok) {
+      toast(res.message, 'error');
+      return;
+    }
+    state.account = res.account;
+    localStorage.setItem('pc_session', JSON.stringify(res.account));
+    await DB.setOnline(res.account.username, true);
+    await enterGame();
+  } catch (e) {
+    toast('登录失败：' + e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '进入战场';
+  }
+}
+
+async function doLogout() {
+  if (state.account) {
+    try { await DB.setOnline(state.account.username, false); } catch (_) {}
+  }
+  localStorage.removeItem('pc_session');
+  state.account = null;
+  clearInterval(state.pollId);
+  clearInterval(state.timerId);
+  showLogin();
+}
+
+/* ---------------- 进入游戏 ---------------- */
+async function enterGame() {
+  state.view = 'game';
+  $('#login-view').classList.add('hidden');
+  $('#game-view').classList.remove('hidden');
+  $('#who-am-i').textContent = `${state.account.displayName} · ${state.account.role === 'teacher' ? '老师' : '学生'}`;
+
+  // 老师专属入口
+  $('#settings-fab').style.display = state.account.role === 'teacher' ? 'flex' : 'none';
+
+  await refreshAll();
+  startPolling();
+}
+
+async function refreshAll() {
+  try {
+    const [cfg, players, decisions] = await Promise.all([
+      DB.getConfig(),
+      DB.getPlayers(),
+      state.config ? DB.getDecisions(state.config.current_round) : Promise.resolve([]),
+    ]);
+    state.config = cfg || state.config;
+    state.players = players;
+    state.decisions = decisions;
+    renderByPhase();
+  } catch (e) {
+    toast('数据刷新失败：' + e.message, 'error');
+  }
+}
+
+function startPolling() {
+  clearInterval(state.pollId);
+  state.pollId = setInterval(() => {
+    refreshAll();
+  }, 1800);
+}
+
+/* ---------------- 阶段渲染分发 ---------------- */
+function renderByPhase() {
+  const cfg = state.config;
+  if (!cfg) return;
+  updateHud();
+  renderPlayerList();
+  renderCanvas();
+
+  const phaseBox = $('#phase-panel');
+  const phase = cfg.phase;
+
+  if (phase === 'idle') {
+    phaseBox.innerHTML = state.account.role === 'teacher'
+      ? `<div class="phase-card"><h2>战场待命</h2><p>点击右下角设置按钮配置轮数与误差，然后开始游戏。</p></div>`
+      : `<div class="phase-card"><h2>等待老师开始</h2><p>游戏尚未开始，请稍候。</p></div>`;
+  } else if (phase === 'choose') {
+    renderChoosePhase(phaseBox);
+  } else if (phase === 'moving') {
+    phaseBox.innerHTML = `<div class="phase-card"><h2>全体转移中</h2><p>有玩家选择移动，正在重新部署所有人的位置…</p></div>`;
+  } else if (phase === 'aim') {
+    renderAimPhase(phaseBox);
+  } else if (phase === 'reveal') {
+    renderRevealPhase(phaseBox);
+  } else if (phase === 'finished') {
+    phaseBox.innerHTML = `<div class="phase-card"><h2>游戏结束</h2><p>全部 ${cfg.total_rounds} 轮已完成。最终分数见左侧榜单。</p></div>`;
+  }
+}
+
+function updateHud() {
+  const cfg = state.config;
+  $('#round-badge').textContent = `第 ${cfg.current_round} / ${cfg.total_rounds} 轮`;
+  const phaseNames = { idle: '待命', choose: '选择', moving: '移动', aim: '瞄准', reveal: '揭晓', finished: '结束' };
+  $('#phase-badge').textContent = phaseNames[cfg.phase] || cfg.phase;
+  $('#tolerance-badge').textContent = `误差 ±${cfg.tolerance}`;
+
+  // 倒计时
+  clearInterval(state.timerId);
+  if (cfg.phase === 'aim' && cfg.phase_ends_at) {
+    const tick = () => {
+      const remaining = (new Date(cfg.phase_ends_at).getTime() - Date.now()) / 1000;
+      $('#timer').textContent = fmtClock(remaining);
+      if (remaining <= 0) {
+        clearInterval(state.timerId);
+        onAimTimeout();
+      }
+    };
+    tick();
+    state.timerId = setInterval(tick, 500);
+  } else if (cfg.phase === 'choose' && cfg.phase_ends_at) {
+    const tick = () => {
+      const remaining = (new Date(cfg.phase_ends_at).getTime() - Date.now()) / 1000;
+      $('#timer').textContent = fmtClock(remaining);
+    };
+    tick();
+    state.timerId = setInterval(tick, 500);
+  } else {
+    $('#timer').textContent = '--:--';
+  }
+}
+
+/* ---------------- 玩家榜单 ---------------- */
+function renderPlayerList() {
+  const list = $('#player-list');
+  const sorted = [...state.players].sort((a, b) => Number(b.score) - Number(a.score));
+  list.innerHTML = sorted
+    .map((p) => {
+      const isMe = p.username === state.account.username;
+      const online = p.is_online ? '<span class="dot online"></span>' : '<span class="dot"></span>';
+      return `<div class="player-row ${isMe ? 'me' : ''}">
+        <span class="player-name">${online}${escapeHtml(p.display_name)}${isMe ? ' <em>(你)</em>' : ''}</span>
+        <span class="player-score">${p.score}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+/* ---------------- Canvas 渲染 ---------------- */
+function renderCanvas() {
+  const canvas = $('#battlefield');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+  const W = rect.width;
+  const H = rect.height;
+
+  // 背景
+  ctx.fillStyle = '#0B1014';
+  ctx.fillRect(0, 0, W, H);
+
+  // 网格
+  ctx.strokeStyle = 'rgba(53,242,160,0.07)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  const cfg = state.config;
+  const sx = W / WORLD.width;
+  const sy = H / WORLD.height;
+  const toX = (x) => Number(x) * sx;
+  const toY = (y) => Number(y) * sy;
+  const R = Number(cfg.orbit_radius || WORLD.defaultOrbit);
+
+  // 画每个玩家的炮台圆 + 位置
+  for (const p of state.players) {
+    if (p.role !== 'student') continue;
+    const px = toX(p.pos_x);
+    const py = toY(p.pos_y);
+    const isMe = p.username === state.account.username;
+    // 炮台圆周
+    ctx.beginPath();
+    ctx.arc(px, py, R * sx, 0, Math.PI * 2);
+    ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.55)' : 'rgba(70,203,217,0.22)';
+    ctx.setLineDash([5, 6]);
+    ctx.lineWidth = isMe ? 2 : 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // 玩家点
+    ctx.beginPath();
+    ctx.arc(px, py, isMe ? 7 : 5, 0, Math.PI * 2);
+    ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
+    ctx.fill();
+    // 标签
+    ctx.fillStyle = isMe ? '#35F2A0' : '#9FB4B0';
+    ctx.font = '12px "Space Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(p.display_name, px, py - 14);
+  }
+
+  // 揭晓阶段：画所有释放点与轨迹
+  if (cfg.phase === 'reveal') {
+    for (const d of state.decisions) {
+      if (d.decision !== 'attack' || d.release_x == null || d.release_y == null) continue;
+      const shooter = state.players.find((p) => p.username === d.username);
+      if (!shooter) continue;
+      const rx = Number(d.release_x);
+      const ry = Number(d.release_y);
+      const gx = Number(shooter.pos_x) + rx;
+      const gy = Number(shooter.pos_y) + ry;
+      const dx = d.dir_x != null ? Number(d.dir_x) : -ry / Math.hypot(rx, ry);
+      const dy = d.dir_y != null ? Number(d.dir_y) : rx / Math.hypot(rx, ry);
+      // 轨迹射线
+      const len = WORLD.width * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(toX(gx), toY(gy));
+      ctx.lineTo(toX(gx + dx * len), toY(gy + dy * len));
+      ctx.strokeStyle = 'rgba(255,122,69,0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 释放点
+      ctx.beginPath();
+      ctx.arc(toX(gx), toY(gy), 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#FF7A45';
+      ctx.fill();
+    }
+  }
+
+  // 瞄准阶段：预览自己的释放点与轨迹
+  if (cfg.phase === 'aim' && state.releasePoint) {
+    const me = state.players.find((p) => p.username === state.account.username);
+    if (me) {
+      const { x, y } = state.releasePoint;
+      const g = G.shotGeometry(x, y, R);
+      if (g) {
+        const gx = Number(me.pos_x) + g.rx;
+        const gy = Number(me.pos_y) + g.ry;
+        ctx.beginPath();
+        ctx.arc(toX(gx), toY(gy), 7, 0, Math.PI * 2);
+        ctx.fillStyle = '#35F2A0';
+        ctx.fill();
+        const len = WORLD.width * 1.2;
+        ctx.beginPath();
+        ctx.moveTo(toX(gx), toY(gy));
+        ctx.lineTo(toX(gx + g.dx * len), toY(gy + g.dy * len));
+        ctx.strokeStyle = 'rgba(53,242,160,0.5)';
+        ctx.setLineDash([8, 6]);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+  }
+}
+
+/* ---------------- 选择阶段 ---------------- */
+function renderChoosePhase(box) {
+  const cfg = state.config;
+  const myDecision = state.decisions.find((d) => d.username === state.account.username);
+  const isTeacher = state.account.role === 'teacher';
+  const chosenCount = state.decisions.filter((d) => d.decision).length;
+
+  if (isTeacher) {
+    box.innerHTML = `<div class="phase-card">
+      <h2>选择阶段</h2>
+      <p>学生正在选择本轮行动。已提交 <b>${chosenCount}</b> 人。</p>
+      <button id="btn-go-aim" class="btn primary">进入攻击阶段</button>
+      <p class="hint">进入攻击阶段时，若有学生选择「移动」，全体位置将被重新随机部署。</p>
+    </div>`;
+    $('#btn-go-aim').onclick = onTeacherGoAim;
+    return;
+  }
+
+  if (myDecision) {
+    box.innerHTML = `<div class="phase-card">
+      <h2>已提交</h2>
+      <p>你本轮选择了「${myDecision.decision === 'move' ? '移动' : '攻击'}」${myDecision.decision === 'move' ? '，本轮不参与进攻。' : '。'}</p>
+      <p class="hint">等待老师进入下一阶段。</p>
+    </div>`;
+    return;
+  }
+
+  box.innerHTML = `<div class="phase-card">
+    <h2>本轮行动</h2>
+    <p>请选择你本轮的行动：</p>
+    <div class="choice-grid">
+      <button class="choice-btn" id="choice-move">
+        <span class="choice-title">移动</span>
+        <span class="choice-desc">全体重新部署位置，你本轮放弃进攻</span>
+      </button>
+      <button class="choice-btn attack" id="choice-attack">
+        <span class="choice-title">攻击</span>
+        <span class="choice-desc">保留进攻机会，在下一阶段释放炮弹</span>
+      </button>
+    </div>
+  </div>`;
+  $('#choice-move').onclick = () => onChoose('move');
+  $('#choice-attack').onclick = () => onChoose('attack');
+}
+
+async function onChoose(decision) {
+  try {
+    await DB.upsertDecision(state.account.username, state.config.current_round, { decision });
+    toast(decision === 'move' ? '已选择移动，本轮不进攻' : '已选择攻击', 'success');
+    await refreshAll();
+  } catch (e) {
+    toast('提交失败：' + e.message, 'error');
+  }
+}
+
+async function onTeacherGoAim() {
+  const cfg = state.config;
+  const decisions = await DB.getDecisions(cfg.current_round);
+  const anyMove = decisions.some((d) => d.decision === 'move');
+  try {
+    if (anyMove) {
+      // 老师触发全体重新定位
+      const positions = G.distributeAroundEdge(state.players, WORLD.width, WORLD.height);
+      await DB.assignPositions(positions);
+      await DB.setConfigFields({ phase: 'moving' });
+      toast('有玩家选择移动，正在重新部署全体位置', 'info');
+      await refreshAll();
+      setTimeout(() => enterAimPhase(), 1200);
+    } else {
+      await enterAimPhase();
+    }
+  } catch (e) {
+    toast('进入攻击阶段失败：' + e.message, 'error');
+  }
+}
+
+async function enterAimPhase() {
+  const cfg = await DB.getConfig();
+  const deadline = new Date(Date.now() + Number(cfg.aim_seconds) * 1000).toISOString();
+  const ok = await DB.advancePhase('moving', 'aim', { phase_ends_at: deadline }).catch(async () => {
+    // 若当前还在 choose（无人移动），从 choose 推进
+    return DB.advancePhase('choose', 'aim', { phase_ends_at: deadline });
+  });
+  if (!ok) {
+    // 兜底：直接设置字段
+    await DB.setConfigFields({ phase: 'aim', phase_ends_at: deadline });
+  }
+  await refreshAll();
+}
+
+/* ---------------- 瞄准阶段 ---------------- */
+function renderAimPhase(box) {
+  const cfg = state.config;
+  const isTeacher = state.account.role === 'teacher';
+  const myDecision = state.decisions.find((d) => d.username === state.account.username);
+  const canAttack = !isTeacher && myDecision && myDecision.decision === 'attack';
+  const submitted = canAttack && myDecision.release_x != null;
+
+  if (isTeacher) {
+    box.innerHTML = `<div class="phase-card">
+      <h2>攻击阶段 · 进行中</h2>
+      <p>学生正在输入释放坐标。倒计时结束后将自动揭晓轨迹与命中结果。</p>
+      <p class="hint">当前已提交 ${state.decisions.filter((d) => d.release_x != null).length} 人。</p>
+    </div>`;
+    return;
+  }
+
+  if (!canAttack) {
+    box.innerHTML = `<div class="phase-card"><h2>观战</h2><p>你本轮选择了移动，无法进攻。请观看其他玩家的炮弹轨迹。</p></div>`;
+    return;
+  }
+
+  if (submitted) {
+    box.innerHTML = `<div class="phase-card"><h2>已锁定坐标</h2><p>释放点 (${Number(myDecision.release_x).toFixed(1)}, ${Number(myDecision.release_y).toFixed(1)}) 已提交。</p><p class="hint">等待倒计时结束揭晓结果。</p></div>`;
+    return;
+  }
+
+  const R = Number(cfg.orbit_radius);
+  box.innerHTML = `<div class="phase-card wide">
+    <h2>输入释放坐标</h2>
+    <p>以你自己为原点，输入炮弹释放点的 <b>X 坐标</b>（范围 −${R} ~ +${R}），并选择 <b>Y 方向</b>。</p>
+    <div class="form-row">
+      <label>X 坐标<input type="number" id="release-x" min="${-R}" max="${R}" step="1" value="0"></label>
+      <label>Y 方向
+        <select id="release-sign">
+          <option value="1">+Y（上方，y = +√）</option>
+          <option value="-1">−Y（下方，y = −√）</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint" id="release-preview">提示：释放点在以你为圆心、半径 ${R} 的圆周上。</p>
+    <div class="form-actions">
+      <button class="btn ghost" id="btn-preview">预览轨迹</button>
+      <button class="btn primary" id="btn-submit-shot">锁定发射</button>
+    </div>
+  </div>`;
+
+  const updatePreview = () => {
+    const x = Number($('#release-x').value);
+    const sign = Number($('#release-sign').value);
+    const ys = G.candidateYs(x, R);
+    const y = sign > 0 ? Math.abs(ys[0]) : -Math.abs(ys[0]);
+    state.releasePoint = { x, y, sign };
+    $('#release-preview').textContent = `释放点 (${x.toFixed(1)}, ${y.toFixed(1)})，满足 x² + y² = ${R}²`;
+    renderCanvas();
+  };
+  $('#release-x').addEventListener('input', updatePreview);
+  $('#release-sign').addEventListener('change', updatePreview);
+  $('#btn-preview').onclick = updatePreview;
+  $('#btn-submit-shot').onclick = () => onSubmitShot();
+  updatePreview();
+}
+
+async function onSubmitShot() {
+  const R = Number(state.config.orbit_radius);
+  const x = Number($('#release-x').value);
+  const sign = Number($('#release-sign').value);
+  if (!Number.isFinite(x) || Math.abs(x) > R) {
+    toast(`X 坐标需在 −${R} ~ +${R} 之间`, 'error');
+    return;
+  }
+  const ys = G.candidateYs(x, R);
+  const y = sign > 0 ? Math.abs(ys[0]) : -Math.abs(ys[0]);
+  const g = G.shotGeometry(x, y, R);
+  try {
+    await DB.upsertDecision(state.account.username, state.config.current_round, {
+      decision: 'attack',
+      release_x: x,
+      release_y: y,
+      dir_x: g.dx,
+      dir_y: g.dy,
+    });
+    state.releasePoint = null;
+    toast('发射坐标已锁定', 'success');
+    await refreshAll();
+  } catch (e) {
+    toast('提交失败：' + e.message, 'error');
+  }
+}
+
+async function onAimTimeout() {
+  try {
+    const cfg = await DB.getConfig();
+    if (cfg.phase !== 'aim') return;
+    // CAS：只有抢到的客户端执行结算
+    const ok = await DB.advancePhase('aim', 'reveal', { phase_ends_at: null });
+    if (!ok) {
+      await refreshAll();
+      return;
+    }
+    const decisions = await DB.getDecisions(cfg.current_round);
+    const players = await DB.getPlayers();
+    const result = G.settleRound(decisions, players, Number(cfg.orbit_radius), Number(cfg.tolerance));
+    // 命中结果由各端用相同算法从 decisions + 玩家位置实时复算（无需额外字段）
+    for (const [username, delta] of Object.entries(result.scoreDelta)) {
+      if (delta !== 0) await DB.addScore(username, delta);
+    }
+    toast('本轮结算完成', 'success');
+    await refreshAll();
+  } catch (e) {
+    toast('结算失败：' + e.message, 'error');
+  }
+}
+
+/* ---------------- 揭晓阶段 ---------------- */
+function renderRevealPhase(box) {
+  const cfg = state.config;
+  const isTeacher = state.account.role === 'teacher';
+  const result = G.settleRound(state.decisions, state.players, Number(cfg.orbit_radius), Number(cfg.tolerance));
+
+  let html = `<div class="phase-card wide">
+    <h2>第 ${cfg.current_round} 轮 · 命中结果</h2>`;
+
+  if (result.details.length === 0) {
+    html += `<p>本轮没有人发射炮弹。</p>`;
+  } else {
+    html += `<div class="reveal-list">`;
+    for (const d of result.details) {
+      const shooterName = state.players.find((p) => p.username === d.shooter)?.display_name || d.shooter;
+      const hitText = d.hits.length
+        ? d.hits.map((h) => {
+            const n = state.players.find((p) => p.username === h.username)?.display_name || h.username;
+            return `${escapeHtml(n)}（${h.dist}px）`;
+          }).join('、')
+        : '未命中';
+      html += `<div class="reveal-row">
+        <span class="reveal-shooter">${escapeHtml(shooterName)}</span>
+        <span class="reveal-arrow">→</span>
+        <span class="reveal-hit ${d.hits.length ? 'hit' : ''}">${hitText}</span>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+
+  if (isTeacher) {
+    const isLast = cfg.current_round >= cfg.total_rounds;
+    html += `<div class="form-actions"><button class="btn primary" id="btn-next-round">${isLast ? '结束游戏' : '下一轮'}</button></div>`;
+  } else {
+    html += `<p class="hint">等待老师开启下一轮。</p>`;
+  }
+  html += `</div>`;
+  box.innerHTML = html;
+
+  const nextBtn = $('#btn-next-round');
+  if (nextBtn) nextBtn.onclick = onNextRound;
+}
+
+async function onNextRound() {
+  const cfg = state.config;
+  const isLast = cfg.current_round >= cfg.total_rounds;
+  try {
+    if (isLast) {
+      await DB.setConfigFields({ phase: 'finished' });
+    } else {
+      await DB.clearDecisions(cfg.current_round + 1);
+      await DB.setConfigFields({ phase: 'choose', current_round: cfg.current_round + 1, phase_ends_at: null });
+    }
+    await refreshAll();
+  } catch (e) {
+    toast('推进失败：' + e.message, 'error');
+  }
+}
+
+/* ---------------- 老师设置面板 ---------------- */
+function openSettings() {
+  if (state.account.role !== 'teacher') return;
+  renderSettings();
+  $('#settings-drawer').classList.add('open');
+  $('#settings-backdrop').classList.add('show');
+}
+
+function closeSettings() {
+  $('#settings-drawer').classList.remove('open');
+  $('#settings-backdrop').classList.remove('show');
+}
+
+function renderSettings() {
+  const cfg = state.config;
+  const students = state.players.filter((p) => p.role === 'student');
+  $('#setting-rounds').value = cfg.total_rounds;
+  $('#setting-tolerance').value = cfg.tolerance;
+  $('#setting-aim').value = cfg.aim_seconds;
+  $('#setting-orbit').value = cfg.orbit_radius;
+
+  $('#student-table').innerHTML = students
+    .map(
+      (s) => `<tr>
+        <td>${escapeHtml(s.username)}</td>
+        <td>${escapeHtml(s.display_name)}</td>
+        <td>${s.score}</td>
+        <td><button class="btn tiny danger" data-del="${escapeHtml(s.username)}">删除</button></td>
+      </tr>`
+    )
+    .join('') || `<tr><td colspan="4" class="empty">暂无学生账号</td></tr>`;
+
+  $$('#student-table [data-del]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(`确定删除学生账号 ${b.dataset.del}？`)) return;
+      try {
+        await DB.deleteStudent(b.dataset.del);
+        toast('已删除', 'success');
+        await refreshAll();
+        renderSettings();
+      } catch (e) {
+        toast('删除失败：' + e.message, 'error');
+      }
+    };
+  });
+}
+
+async function saveSettings() {
+  const totalRounds = Math.max(1, Math.min(50, Number($('#setting-rounds').value) || 5));
+  const tolerance = Math.max(1, Number($('#setting-tolerance').value) || 24);
+  const aimSeconds = Math.max(10, Number($('#setting-aim').value) || 120);
+  const orbitRadius = Math.max(40, Number($('#setting-orbit').value) || 150);
+  try {
+    await DB.updateConfig({ total_rounds: totalRounds, tolerance, aim_seconds: aimSeconds, orbit_radius: orbitRadius });
+    toast('设置已保存', 'success');
+    await refreshAll();
+  } catch (e) {
+    toast('保存失败：' + e.message, 'error');
+  }
+}
+
+async function addStudent() {
+  const username = $('#new-student-user').value;
+  const password = $('#new-student-pass').value;
+  const displayName = $('#new-student-name').value;
+  const res = await DB.createStudent(username, password, displayName);
+  if (!res.ok) {
+    toast(res.message, 'error');
+    return;
+  }
+  $('#new-student-user').value = '';
+  $('#new-student-pass').value = '';
+  $('#new-student-name').value = '';
+  toast('学生账号已创建', 'success');
+  await refreshAll();
+  renderSettings();
+}
+
+async function startGame() {
+  const students = state.players.filter((p) => p.role === 'student');
+  if (students.length === 0) {
+    toast('请先在设置里添加学生账号', 'error');
+    return;
+  }
+  try {
+    await DB.resetAllScores();
+    await DB.clearDecisions(1);
+    const positions = G.distributeAroundEdge(state.players, WORLD.width, WORLD.height);
+    await DB.assignPositions(positions);
+    await DB.setConfigFields({ phase: 'choose', current_round: 1, phase_ends_at: null });
+    closeSettings();
+    toast('游戏已开始', 'success');
+    await refreshAll();
+  } catch (e) {
+    toast('开始失败：' + e.message, 'error');
+  }
+}
+
+/* ---------------- 绑定事件 ---------------- */
+function bindEvents() {
+  $('#login-btn').onclick = doLogin;
+  $('#login-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+  $('#logout-btn').onclick = doLogout;
+  $('#settings-fab').onclick = openSettings;
+  $('#settings-close').onclick = closeSettings;
+  $('#settings-backdrop').onclick = closeSettings;
+  $('#btn-save-settings').onclick = saveSettings;
+  $('#btn-add-student').onclick = addStudent;
+  $('#btn-start-game').onclick = startGame;
+
+  window.addEventListener('resize', () => renderCanvas());
+}
+
+/* ---------------- 启动 ---------------- */
+bindEvents();
+boot();
+
+</script>
+</body>
+</html>
