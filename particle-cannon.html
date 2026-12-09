@@ -225,6 +225,25 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .reveal-hit { color: var(--muted); }
 .reveal-hit.hit { color: var(--orange); font-weight: 700; }
 
+/* ---------------- 最终战绩 ---------------- */
+.final-card { max-height: 52vh; overflow-y: auto; }
+.final-sub { font-family: var(--font-display); font-size: 12px; color: var(--cyan); letter-spacing: 0.08em; margin: 18px 0 8px; }
+.final-rank { display: flex; flex-direction: column; gap: 4px; }
+.rank-row { display: grid; grid-template-columns: 46px 1fr 70px 64px 70px; align-items: center; gap: 8px; background: var(--bg); padding: 9px 12px; font-size: 12px; }
+.rank-row.head { background: transparent; color: var(--muted); font-size: 10px; padding-bottom: 4px; }
+.rank-row.me { border-left: 2px solid var(--green); background: rgba(53,242,160,.06); }
+.rank-no { font-family: var(--font-display); color: var(--orange); font-weight: 700; }
+.rank-score { font-family: var(--font-display); font-weight: 700; color: var(--paper); }
+.rank-row em { color: var(--green); font-style: normal; font-size: 10px; }
+.history-list { display: flex; flex-direction: column; gap: 6px; }
+.history-row { display: flex; align-items: center; gap: 10px; background: var(--bg); padding: 9px 12px; font-size: 12px; flex-wrap: wrap; }
+.hit-from { color: var(--orange); font-weight: 700; min-width: 64px; }
+.hit-arrow { color: var(--muted); }
+.hit-to { color: var(--cyan); min-width: 64px; }
+.hit-count { font-family: var(--font-display); color: var(--paper); font-weight: 700; }
+.hit-rounds { color: var(--muted); font-size: 10px; margin-left: auto; }
+.end-game { margin-top: 14px; }
+
 /* ---------------- 设置按钮 & 抽屉 ---------------- */
 .settings-fab {
   position: fixed; right: 26px; bottom: 26px; z-index: 40;
@@ -430,7 +449,9 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
       <section class="setting-section">
         <h3>游戏控制</h3>
         <button id="btn-start-game" class="btn danger block">开始新游戏（重置分数与位置）</button>
-        <p class="hint">开始游戏会重置所有人分数为 100，并把玩家随机分布到战场四周。</p>
+        <p class="hint">开始游戏会重置所有人分数为 100，并把玩家随机分布到战场各处（互不重叠、保持距离）。</p>
+        <button id="btn-end-game" class="btn primary block end-game">立即结束游戏并公布战绩</button>
+        <p class="hint">可随时结束，所有玩家界面将显示最终排名与谁击中过谁的历史战绩。</p>
       </section>
     </div>
   </aside>
@@ -615,12 +636,16 @@ async function setOnline(username, online) {
 
 async function assignPositions(positions) {
   guard();
-  // positions: [{ username, pos_x, pos_y }]
+  // 兼容 {pos_x,pos_y} 与旧版 {x,y} 两种字段名，避免再次写入 undefined
   for (const p of positions) {
-    await db
+    const px = p.pos_x != null ? p.pos_x : p.x;
+    const py = p.pos_y != null ? p.pos_y : p.y;
+    if (px == null || py == null) continue;
+    const { error } = await db
       .from('game_accounts')
-      .update({ pos_x: p.pos_x, pos_y: p.pos_y, updated_at: new Date().toISOString() })
+      .update({ pos_x: px, pos_y: py, updated_at: new Date().toISOString() })
       .eq('username', p.username);
+    if (error) throw error;
   }
 }
 
@@ -653,6 +678,37 @@ async function clearDecisions(round) {
   await db.from('game_decisions').delete().eq('round', round);
 }
 
+/* ---------- 每轮命中战绩（持久化，供最终汇总） ---------- */
+async function saveRoundLog(round, hits) {
+  guard();
+  // hits: [{ shooter, target, dist }]
+  for (const h of hits) {
+    const { error } = await db.from('game_round_log').insert({
+      round,
+      shooter: h.shooter,
+      target: h.target,
+      dist: h.dist == null ? null : Number(h.dist),
+    });
+    if (error) throw error;
+  }
+}
+
+async function getRoundLog() {
+  guard();
+  const { data, error } = await db
+    .from('game_round_log')
+    .select('round, shooter, target, dist')
+    .order('round', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
+async function clearRoundLog() {
+  guard();
+  const { error } = await db.from('game_round_log').delete().gte('round', 0);
+  if (error) throw error;
+}
+
 /* ---------- 阶段推进（CAS，避免多端重复结算） ---------- */
 async function advancePhase(from, to, extra = {}) {
   guard();
@@ -673,7 +729,7 @@ async function setConfigFields(patch) {
   if (error) throw error;
 }
 
-const DB = { initCloud, isReady, hashPassword, login, listAccounts, createStudent, deleteStudent, resetAllScores, getConfig, updateConfig, getPlayers, setOnline, assignPositions, addScore, getDecisions, upsertDecision, clearDecisions, advancePhase, setConfigFields };
+const DB = { initCloud, isReady, hashPassword, login, listAccounts, createStudent, deleteStudent, resetAllScores, getConfig, updateConfig, getPlayers, setOnline, assignPositions, addScore, getDecisions, upsertDecision, clearDecisions, saveRoundLog, getRoundLog, clearRoundLog, advancePhase, setConfigFields };
 /* game */
 /* ============================================================
  * 游戏核心逻辑：粒子加速炮的几何与命中判定
@@ -752,32 +808,61 @@ function resolveHits(shooter, geom, shooterPos, players, tolerance) {
   return hits;
 }
 
-/* 把玩家尽量均匀分布在场地四周（圆周 + 抖动）
+/* 把玩家随机分散在战场内：不重叠、相互保持距离、炮台圆完整在画面内
  * players: [{username, role}]
- * 返回 [{username, x, y}]
+ * 返回 [{username, pos_x, pos_y}]  —— 字段名与 game_accounts 一致
+ *
+ * 算法：对每个新玩家做多轮随机采样，选取"离已放置玩家最远"的候选点；
+ * 一旦满足最小间距就提前采用。这样既随机又尽量分散，且不会死循环。
  */
 function distributeAroundEdge(players, worldWidth, worldHeight, radius = 150) {
   const students = players.filter((p) => p.role === 'student' || !p.role);
   const n = students.length;
-  const cx = worldWidth / 2;
-  const cy = worldHeight / 2;
-  // 留出炮台半径 + 边距，保证每个玩家及其圆形炮台都完整落在画面内
-  const margin = radius + 28;
-  const rx = Math.max(30, worldWidth / 2 - margin);
-  const ry = Math.max(30, worldHeight / 2 - margin);
-  // 固定种子打乱，保证同一次计算各端一致（这里用账号字符和作为种子）
-  const jitter = (i) => {
-    const code = students[i].username.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-    return ((code % 100) / 100 - 0.5) * 0.35; // ±0.175 弧度抖动
-  };
-  return students.map((p, i) => {
-    const angle = (i / Math.max(1, n)) * Math.PI * 2 + jitter(i) - Math.PI / 2;
-    return {
+  if (n === 0) return [];
+
+  // 圆心离边界至少 radius + 边距，保证圆形炮台完整可见
+  const pad = radius + 24;
+  const minX = pad, maxX = Math.max(pad, worldWidth - pad);
+  const minY = pad, maxY = Math.max(pad, worldHeight - pad);
+
+  // 先撒一张候选点网，再用"最远点优先"逐个挑选，尽量拉大彼此间距
+  const CANDIDATES = 1200;
+  const candidates = [];
+  for (let k = 0; k < CANDIDATES; k++) {
+    candidates.push({
+      x: minX + Math.random() * (maxX - minX),
+      y: minY + Math.random() * (maxY - minY),
+    });
+  }
+
+  const placed = [];
+  const used = new Array(CANDIDATES).fill(false);
+  for (const p of students) {
+    let bestIdx = -1;
+    let bestGap = -1;
+    for (let k = 0; k < CANDIDATES; k++) {
+      if (used[k]) continue;
+      const c = candidates[k];
+      let gap = Infinity;
+      for (const q of placed) {
+        const d = Math.hypot(q.pos_x - c.x, q.pos_y - c.y);
+        if (d < gap) gap = d;
+      }
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestIdx = k;
+      }
+    }
+    if (bestIdx < 0) break;
+    used[bestIdx] = true;
+    const c = candidates[bestIdx];
+    placed.push({
       username: p.username,
-      x: Math.round(cx + rx * Math.cos(angle)),
-      y: Math.round(cy + ry * Math.sin(angle)),
-    };
-  });
+      pos_x: Math.round(c.x),
+      pos_y: Math.round(c.y),
+    });
+  }
+  return placed;
 }
 
 /* 老师位置：固定在场地中心偏上，不参与对战（不计入命中目标） */
@@ -841,6 +926,7 @@ const state = {
   config: null,
   players: [],
   decisions: [],
+  roundLog: [], // [{ round, shooter, target, dist }] 历史命中战绩
   releasePoint: null, // { x, y, sign }
   timerId: null,
   pollId: null,
@@ -986,14 +1072,16 @@ async function enterGame() {
 
 async function refreshAll() {
   try {
-    const [cfg, players, decisions] = await Promise.all([
+    const [cfg, players, decisions, roundLog] = await Promise.all([
       DB.getConfig(),
       DB.getPlayers(),
       state.config ? DB.getDecisions(state.config.current_round) : Promise.resolve([]),
+      DB.getRoundLog(),
     ]);
     state.config = cfg || state.config;
     state.players = players;
     state.decisions = decisions;
+    state.roundLog = roundLog;
     renderByPhase();
   } catch (e) {
     toast('数据刷新失败：' + e.message, 'error');
@@ -1024,6 +1112,7 @@ function renderByPhase() {
     mine ? mine.decision : '', mine ? mine.release_x : '',
     'choose', state.decisions.filter((d) => d.decision).length,
     'aim', state.decisions.filter((d) => d.release_x != null).length,
+    'log', state.roundLog.length,
   ].join('|');
   // 轮询期间不重建面板，否则会清空玩家正在输入的坐标
   if (sig === state.lastPhaseSig) return;
@@ -1042,7 +1131,7 @@ function renderByPhase() {
   } else if (phase === 'reveal') {
     renderRevealPhase(phaseBox);
   } else if (phase === 'finished') {
-    phaseBox.innerHTML = `<div class="phase-card"><h2>游戏结束</h2><p>全部 ${cfg.total_rounds} 轮已完成。最终分数见左侧榜单。</p></div>`;
+    renderFinishedPhase(phaseBox);
   }
 
   // 进入攻击阶段时，把输入区滚动到视野内
@@ -1583,6 +1672,12 @@ async function onAimTimeout() {
     for (const [username, delta] of Object.entries(result.scoreDelta)) {
       if (delta !== 0) await DB.addScore(username, delta);
     }
+    // 持久化本轮命中战绩，供最终汇总；CAS 保证只有本端写入，不会重复
+    const hits = [];
+    for (const d of result.details) {
+      for (const h of d.hits) hits.push({ shooter: d.shooter, target: h.username, dist: h.dist });
+    }
+    if (hits.length) await DB.saveRoundLog(cfg.current_round, hits);
     toast('本轮结算完成', 'success');
     await refreshAll();
   } catch (e) {
@@ -1647,6 +1742,67 @@ async function onNextRound() {
   } catch (e) {
     toast('推进失败：' + e.message, 'error');
   }
+}
+
+/* ---------------- 最终结算：排名 + 历史战绩 ---------------- */
+function renderFinishedPhase(box) {
+  const cfg = state.config;
+  const players = state.players;
+  const log = state.roundLog || [];
+  const nameOf = (username) => players.find((p) => p.username === username)?.display_name || username;
+
+  // 每人的击中 / 被击中次数
+  const made = {}, taken = {};
+  const pairs = new Map(); // "shooter|target" -> { shooter, target, count, rounds:[] }
+  for (const row of log) {
+    made[row.shooter] = (made[row.shooter] || 0) + 1;
+    taken[row.target] = (taken[row.target] || 0) + 1;
+    const key = `${row.shooter}|${row.target}`;
+    if (!pairs.has(key)) pairs.set(key, { shooter: row.shooter, target: row.target, count: 0, rounds: [] });
+    const p = pairs.get(key);
+    p.count += 1;
+    p.rounds.push(Number(row.round));
+  }
+
+  const ranked = [...players].sort((a, b) => Number(b.score) - Number(a.score));
+  let html = `<div class="phase-card wide final-card">
+    <h2>游戏结束 · 最终战绩</h2>
+    <p class="hint">共进行 ${cfg.current_round} / ${cfg.total_rounds} 轮，累计命中 ${log.length} 次。</p>
+    <h3 class="final-sub">最终得分排名</h3>
+    <div class="final-rank">
+      <div class="rank-row head"><span>名次</span><span>玩家</span><span>得分</span><span>击中</span><span>被击中</span></div>`;
+  ranked.forEach((p, i) => {
+    const medal = ['①', '②', '③'][i] || String(i + 1);
+    const isMe = p.username === state.account.username;
+    html += `<div class="rank-row ${isMe ? 'me' : ''}">
+      <span class="rank-no">${medal}</span>
+      <span>${escapeHtml(p.display_name)}${isMe ? ' <em>(你)</em>' : ''}</span>
+      <span class="rank-score">${p.score}</span>
+      <span>${made[p.username] || 0}</span>
+      <span>${taken[p.username] || 0}</span>
+    </div>`;
+  });
+  html += `</div><h3 class="final-sub">谁击中过谁</h3>`;
+
+  if (pairs.size === 0) {
+    html += `<p class="hint">本局没有产生命中记录。</p>`;
+  } else {
+    const sortedPairs = [...pairs.values()].sort((a, b) => b.count - a.count);
+    html += `<div class="history-list">`;
+    for (const p of sortedPairs) {
+      const rounds = [...new Set(p.rounds)].sort((a, b) => a - b);
+      html += `<div class="history-row">
+        <span class="hit-from">${escapeHtml(nameOf(p.shooter))}</span>
+        <span class="hit-arrow">→</span>
+        <span class="hit-to">${escapeHtml(nameOf(p.target))}</span>
+        <span class="hit-count">×${p.count}</span>
+        <span class="hit-rounds">第 ${rounds.join('、')} 轮</span>
+      </div>`;
+    }
+    html += `</div>`;
+  }
+  html += `</div>`;
+  box.innerHTML = html;
 }
 
 /* ---------------- 老师设置面板 ---------------- */
@@ -1736,6 +1892,7 @@ async function startGame() {
   try {
     await DB.resetAllScores();
     await DB.clearDecisions(1);
+    await DB.clearRoundLog();
     const positions = G.distributeAroundEdge(state.players, WORLD.width, WORLD.height, Number(state.config.orbit_radius || WORLD.defaultOrbit));
     await DB.assignPositions(positions);
     await DB.setConfigFields({ phase: 'choose', current_round: 1, phase_ends_at: null });
@@ -1744,6 +1901,19 @@ async function startGame() {
     await refreshAll();
   } catch (e) {
     toast('开始失败：' + e.message, 'error');
+  }
+}
+
+async function endGame() {
+  if (state.account.role !== 'teacher') return;
+  if (!confirm('确定立即结束游戏？所有玩家将看到最终排名与历史战绩。')) return;
+  try {
+    await DB.setConfigFields({ phase: 'finished', phase_ends_at: null });
+    closeSettings();
+    toast('游戏已结束', 'success');
+    await refreshAll();
+  } catch (e) {
+    toast('结束失败：' + e.message, 'error');
   }
 }
 
@@ -1758,6 +1928,7 @@ function bindEvents() {
   $('#btn-save-settings').onclick = saveSettings;
   $('#btn-add-student').onclick = addStudent;
   $('#btn-start-game').onclick = startGame;
+  $('#btn-end-game').onclick = endGame;
 
   window.addEventListener('resize', () => renderCanvas());
 }
