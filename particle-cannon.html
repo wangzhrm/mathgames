@@ -150,6 +150,7 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .topbar-title { font-family: var(--font-display); font-weight: 700; font-size: 15px; }
 .badge { border: 1px solid var(--line); padding: 5px 10px; font-size: 11px; color: var(--cyan); }
 .badge.phase { color: var(--orange); border-color: rgba(255,122,69,.35); }
+.badge.pos { color: var(--green); border-color: rgba(53,242,160,.35); }
 .timer-label { color: var(--muted); font-size: 11px; }
 .timer { font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--green); min-width: 58px; text-align: center; }
 .whoami { color: var(--muted); font-size: 12px; border-left: 1px solid var(--line); padding-left: 12px; }
@@ -197,6 +198,18 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
 .form-row label, .field-grid label { display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: 11px; }
 .form-actions { display: flex; gap: 10px; margin-top: 16px; }
+.coord-line { color: var(--cyan); font-size: 12px; padding: 8px 12px; background: rgba(70,203,217,.07); border-left: 2px solid var(--cyan); }
+.aim-card { border-color: rgba(53,242,160,.55) !important; box-shadow: 0 0 0 1px rgba(53,242,160,.15), 0 0 28px rgba(53,242,160,.10); }
+.aim-card h2 { color: var(--green); }
+.aim-row { grid-template-columns: 1.2fr 1fr; align-items: end; }
+.aim-row input[type="range"] { width: 100%; padding: 0; border: none; background: transparent; accent-color: var(--green); }
+.y-choices { display: flex; flex-direction: column; gap: 8px; }
+.choice-label { color: var(--muted); font-size: 11px; }
+.y-choice { border: 1px solid var(--line); background: var(--bg); color: var(--paper); padding: 10px 12px; font-family: var(--font-body); font-size: 12px; cursor: pointer; text-align: left; }
+.y-choice:hover { border-color: var(--cyan); }
+.y-choice.active { border-color: var(--green); color: var(--green); background: rgba(53,242,160,.08); box-shadow: 0 0 12px rgba(53,242,160,.12); }
+.btn.big { padding: 12px 22px; font-size: 13px; }
+@media (max-width: 640px) { .aim-row { grid-template-columns: 1fr; } }
 
 .reveal-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
 .reveal-row { display: flex; align-items: center; gap: 12px; background: var(--bg); padding: 10px 12px; font-size: 12px; }
@@ -338,6 +351,7 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
       <span id="round-badge" class="badge">第 0 / 0 轮</span>
       <span id="phase-badge" class="badge phase">待命</span>
       <span id="tolerance-badge" class="badge">误差 ±0</span>
+      <span id="pos-badge" class="badge pos">坐标待分配</span>
     </div>
     <div class="topbar-right">
       <span class="timer-label">剩余</span>
@@ -360,7 +374,7 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
     <main class="stage">
       <div class="canvas-wrap">
         <canvas id="battlefield"></canvas>
-        <div class="canvas-caption">战场视图 · 虚线圈为各玩家炮台</div>
+        <div class="canvas-caption">战场视图 · 虚线为以你自己为原点的直角坐标系 · 橙色光点顺时针绕行</div>
       </div>
       <div id="phase-panel" class="phase-panel"></div>
     </main>
@@ -554,7 +568,7 @@ async function deleteStudent(username) {
 
 async function resetAllScores() {
   guard();
-  const { error } = await db.from('game_accounts').update({ score: 100 }).gte('score', -100000);
+  const { error } = await db.from('game_accounts').update({ score: 100 }).eq('role', 'student');
   if (error) throw error;
 }
 
@@ -575,9 +589,11 @@ async function updateConfig(patch) {
 /* ---------- 玩家 ---------- */
 async function getPlayers() {
   guard();
+  // 老师只负责设置，不参与对战：只返回学生
   const { data, error } = await db
     .from('game_accounts')
     .select('username, role, display_name, score, pos_x, pos_y, is_online')
+    .eq('role', 'student')
     .order('username', { ascending: true });
   if (error) throw error;
   return data || [];
@@ -659,7 +675,7 @@ const DB = { initCloud, isReady, hashPassword, login, listAccounts, createStuden
  *   - 释放点在圆周上：x² + y² = R²
  *   - 学生输入 x，则 y = ±√(R² - x²)，再选 y 的正负（二选一）
  *   - 释放后炮弹沿该点切线方向做直线运动
- *   - 切线方向 d = (-y, x)/R  （逆时针旋转方向的切线）
+ *   - 切线方向 d = (y, -x)/R  （顺时针旋转方向的切线，y 轴朝上）
  *   - 全局释放点 = 玩家位置 + (x, y)
  *   - 命中：另一玩家 Q 到射线（起点=全局释放点，方向=d）的距离 <= 误差
  * ============================================================ */
@@ -678,12 +694,13 @@ function shotGeometry(x, y, R) {
   if (len < 1e-9) return null;
   const ux = x / len;
   const uy = y / len;
-  // 逆时针切线方向：把径向向量 (-uy, ux)
+  // 顺时针切线方向：(uy, -ux)
+  // 坐标系以玩家为原点、y 轴朝上；从圆周右侧出发顺时针即向下，故方向为 (uy, -ux)
   return {
     rx: ux * R, // 释放点相对坐标（圆周上）
     ry: uy * R,
-    dx: -uy, // 切线方向（单位向量）
-    dy: ux,
+    dx: uy, // 顺时针切线方向（单位向量）
+    dy: -ux,
   };
 }
 
@@ -730,13 +747,15 @@ function resolveHits(shooter, geom, shooterPos, players, tolerance) {
  * players: [{username, role}]
  * 返回 [{username, x, y}]
  */
-function distributeAroundEdge(players, worldWidth, worldHeight) {
-  const students = players.filter((p) => p.role === 'student');
+function distributeAroundEdge(players, worldWidth, worldHeight, radius = 150) {
+  const students = players.filter((p) => p.role === 'student' || !p.role);
   const n = students.length;
   const cx = worldWidth / 2;
   const cy = worldHeight / 2;
-  const rx = worldWidth / 2 * 0.82;
-  const ry = worldHeight / 2 * 0.82;
+  // 留出炮台半径 + 边距，保证每个玩家及其圆形炮台都完整落在画面内
+  const margin = radius + 28;
+  const rx = Math.max(30, worldWidth / 2 - margin);
+  const ry = Math.max(30, worldHeight / 2 - margin);
   // 固定种子打乱，保证同一次计算各端一致（这里用账号字符和作为种子）
   const jitter = (i) => {
     const code = students[i].username.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -816,6 +835,9 @@ const state = {
   releasePoint: null, // { x, y, sign }
   timerId: null,
   pollId: null,
+  rafId: null,
+  orbitAngle: 0,
+  lastPhaseSig: '',
   view: 'login', // login | game
 };
 
@@ -933,6 +955,8 @@ async function doLogout() {
   state.account = null;
   clearInterval(state.pollId);
   clearInterval(state.timerId);
+  if (state.rafId) cancelAnimationFrame(state.rafId);
+  state.rafId = null;
   showLogin();
 }
 
@@ -948,6 +972,7 @@ async function enterGame() {
 
   await refreshAll();
   startPolling();
+  startOrbitAnimation();
 }
 
 async function refreshAll() {
@@ -983,6 +1008,16 @@ function renderByPhase() {
 
   const phaseBox = $('#phase-panel');
   const phase = cfg.phase;
+  const mine = state.decisions.find((d) => d.username === state.account.username);
+  const sig = [
+    phase, cfg.current_round, state.account.role,
+    mine ? mine.decision : '', mine ? mine.release_x : '',
+    'choose', state.decisions.filter((d) => d.decision).length,
+    'aim', state.decisions.filter((d) => d.release_x != null).length,
+  ].join('|');
+  // 轮询期间不重建面板，否则会清空玩家正在输入的坐标
+  if (sig === state.lastPhaseSig) return;
+  state.lastPhaseSig = sig;
 
   if (phase === 'idle') {
     phaseBox.innerHTML = state.account.role === 'teacher'
@@ -999,6 +1034,11 @@ function renderByPhase() {
   } else if (phase === 'finished') {
     phaseBox.innerHTML = `<div class="phase-card"><h2>游戏结束</h2><p>全部 ${cfg.total_rounds} 轮已完成。最终分数见左侧榜单。</p></div>`;
   }
+
+  // 进入攻击阶段时，把输入区滚动到视野内
+  if (phase === 'aim' && state.account.role !== 'teacher' && mine && mine.decision === 'attack' && mine.release_x == null) {
+    setTimeout(() => phaseBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+  }
 }
 
 function updateHud() {
@@ -1007,6 +1047,19 @@ function updateHud() {
   const phaseNames = { idle: '待命', choose: '选择', moving: '移动', aim: '瞄准', reveal: '揭晓', finished: '结束' };
   $('#phase-badge').textContent = phaseNames[cfg.phase] || cfg.phase;
   $('#tolerance-badge').textContent = `误差 ±${cfg.tolerance}`;
+
+  // 显示自己的战场坐标（每个玩家以自己的位置为原点）
+  const posBadge = $('#pos-badge');
+  if (posBadge) {
+    if (state.account.role === 'teacher') {
+      posBadge.textContent = '裁判视角';
+    } else {
+      const me = state.players.find((p) => p.username === state.account.username);
+      posBadge.textContent = me
+        ? `我的坐标 (${Math.round(Number(me.pos_x))}, ${Math.round(Number(me.pos_y))})`
+        : '坐标待分配';
+    }
+  }
 
   // 倒计时
   clearInterval(state.timerId);
@@ -1050,7 +1103,18 @@ function renderPlayerList() {
 }
 
 /* ---------------- Canvas 渲染 ---------------- */
-function renderCanvas() {
+function startOrbitAnimation() {
+  if (state.rafId) return;
+  const loop = (t) => {
+    // 角度递减 => 屏幕上顺时针旋转
+    state.orbitAngle = -(t / 1000) * 1.3;
+    renderCanvas(t);
+    state.rafId = requestAnimationFrame(loop);
+  };
+  state.rafId = requestAnimationFrame(loop);
+}
+
+function renderCanvas(now) {
   const canvas = $('#battlefield');
   const ctx = canvas.getContext('2d');
   const dpr = window.devicePixelRatio || 1;
@@ -1065,47 +1129,97 @@ function renderCanvas() {
   ctx.fillStyle = '#0B1014';
   ctx.fillRect(0, 0, W, H);
 
+  const cfg = state.config;
+  // 等比缩放并居中，保证圆形炮台不变形、所有玩家都在画面内
+  const s = Math.min(W / WORLD.width, H / WORLD.height);
+  const offX = (W - WORLD.width * s) / 2;
+  const offY = (H - WORLD.height * s) / 2;
+  // y 轴朝上：世界坐标 y 越大，屏幕位置越高
+  const toX = (x) => offX + Number(x) * s;
+  const toY = (y) => offY + (WORLD.height - Number(y)) * s;
+  const R = Number(cfg.orbit_radius || WORLD.defaultOrbit);
+
   // 网格
-  ctx.strokeStyle = 'rgba(53,242,160,0.07)';
+  ctx.strokeStyle = 'rgba(53,242,160,0.06)';
   ctx.lineWidth = 1;
-  for (let x = 0; x < W; x += 40) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  for (let gx = 0; gx <= WORLD.width; gx += 50) {
+    ctx.beginPath(); ctx.moveTo(toX(gx), 0); ctx.lineTo(toX(gx), H); ctx.stroke();
   }
-  for (let y = 0; y < H; y += 40) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  for (let gy = 0; gy <= WORLD.height; gy += 50) {
+    ctx.beginPath(); ctx.moveTo(0, toY(gy)); ctx.lineTo(W, toY(gy)); ctx.stroke();
   }
 
-  const cfg = state.config;
-  const sx = W / WORLD.width;
-  const sy = H / WORLD.height;
-  const toX = (x) => Number(x) * sx;
-  const toY = (y) => Number(y) * sy;
-  const R = Number(cfg.orbit_radius || WORLD.defaultOrbit);
+  // 以当前玩家为原点的虚线直角坐标系（老师用战场中心）
+  const me = state.players.find((p) => p.username === state.account.username);
+  const originX = state.account.role === 'teacher' ? WORLD.width / 2 : (me ? Number(me.pos_x) : WORLD.width / 2);
+  const originY = state.account.role === 'teacher' ? WORLD.height / 2 : (me ? Number(me.pos_y) : WORLD.height / 2);
+  const ax = toX(originX);
+  const ay = toY(originY);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(70,203,217,0.38)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(W, ay); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ax, 0); ctx.lineTo(ax, H); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(70,203,217,0.85)';
+  ctx.font = '11px "Space Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('+x', W - 24, ay - 6);
+  ctx.fillText('-x', 6, ay - 6);
+  ctx.fillText('+y', ax + 6, 14);
+  ctx.fillText('-y', ax + 6, H - 8);
+  ctx.fillText('O', ax + 5, ay - 5);
+  for (let d = 100; d <= 400; d += 100) {
+    const pxp = toX(originX + d), pxm = toX(originX - d);
+    if (pxp > 0 && pxp < W) { ctx.beginPath(); ctx.moveTo(pxp, ay - 4); ctx.lineTo(pxp, ay + 4); ctx.stroke(); ctx.fillText('+' + d, pxp - 9, ay + 16); }
+    if (pxm > 0 && pxm < W) { ctx.beginPath(); ctx.moveTo(pxm, ay - 4); ctx.lineTo(pxm, ay + 4); ctx.stroke(); ctx.fillText('-' + d, pxm - 10, ay + 16); }
+    const pyp = toY(originY + d), pym = toY(originY - d);
+    if (pyp > 0 && pyp < H) { ctx.beginPath(); ctx.moveTo(ax - 4, pyp); ctx.lineTo(ax + 4, pyp); ctx.stroke(); ctx.fillText('+' + d, ax + 6, pyp + 4); }
+    if (pym > 0 && pym < H) { ctx.beginPath(); ctx.moveTo(ax - 4, pym); ctx.lineTo(ax + 4, pym); ctx.stroke(); ctx.fillText('-' + d, ax + 6, pym + 4); }
+  }
+  ctx.restore();
+
+  // 发射前：所有炮弹在各自圆周上顺时针旋转
+  if (now != null && ['choose', 'moving', 'aim'].includes(cfg.phase)) {
+    state.players.forEach((p, i) => {
+      const a = state.orbitAngle + i * 0.9;
+      const ox = Number(p.pos_x) + R * Math.cos(a);
+      const oy = Number(p.pos_y) + R * Math.sin(a);
+      ctx.beginPath();
+      ctx.arc(toX(ox), toY(oy), 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#FF7A45';
+      ctx.fill();
+    });
+  }
 
   // 画每个玩家的炮台圆 + 位置
   for (const p of state.players) {
-    if (p.role !== 'student') continue;
     const px = toX(p.pos_x);
     const py = toY(p.pos_y);
     const isMe = p.username === state.account.username;
-    // 炮台圆周
     ctx.beginPath();
-    ctx.arc(px, py, R * sx, 0, Math.PI * 2);
+    ctx.arc(px, py, R * s, 0, Math.PI * 2);
     ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.55)' : 'rgba(70,203,217,0.22)';
     ctx.setLineDash([5, 6]);
     ctx.lineWidth = isMe ? 2 : 1;
     ctx.stroke();
     ctx.setLineDash([]);
-    // 玩家点
     ctx.beginPath();
     ctx.arc(px, py, isMe ? 7 : 5, 0, Math.PI * 2);
     ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
     ctx.fill();
-    // 标签
+    const dx = Math.round(Number(p.pos_x) - originX);
+    const dy = Math.round(Number(p.pos_y) - originY);
+    const rel = `(${dx >= 0 ? '+' : ''}${dx}, ${dy >= 0 ? '+' : ''}${dy})`;
     ctx.fillStyle = isMe ? '#35F2A0' : '#9FB4B0';
-    ctx.font = '12px "Space Mono", monospace';
+    ctx.font = '11px "Space Mono", monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(p.display_name, px, py - 14);
+    ctx.fillText(isMe ? `${p.display_name} (你) O(0,0)` : `${p.display_name} ${rel}`, px, py - 14);
+    if (isMe) {
+      ctx.fillStyle = 'rgba(53,242,160,0.65)';
+      ctx.fillText(`全局 (${Math.round(Number(p.pos_x))}, ${Math.round(Number(p.pos_y))})`, px, py + 20);
+    }
   }
 
   // 揭晓阶段：画所有释放点与轨迹
@@ -1118,9 +1232,9 @@ function renderCanvas() {
       const ry = Number(d.release_y);
       const gx = Number(shooter.pos_x) + rx;
       const gy = Number(shooter.pos_y) + ry;
-      const dx = d.dir_x != null ? Number(d.dir_x) : -ry / Math.hypot(rx, ry);
-      const dy = d.dir_y != null ? Number(d.dir_y) : rx / Math.hypot(rx, ry);
-      // 轨迹射线
+      const len0 = Math.hypot(rx, ry) || 1;
+      const dx = d.dir_x != null ? Number(d.dir_x) : ry / len0;
+      const dy = d.dir_y != null ? Number(d.dir_y) : -rx / len0;
       const len = WORLD.width * 1.5;
       ctx.beginPath();
       ctx.moveTo(toX(gx), toY(gy));
@@ -1128,7 +1242,6 @@ function renderCanvas() {
       ctx.strokeStyle = 'rgba(255,122,69,0.75)';
       ctx.lineWidth = 2;
       ctx.stroke();
-      // 释放点
       ctx.beginPath();
       ctx.arc(toX(gx), toY(gy), 6, 0, Math.PI * 2);
       ctx.fillStyle = '#FF7A45';
@@ -1138,7 +1251,6 @@ function renderCanvas() {
 
   // 瞄准阶段：预览自己的释放点与轨迹
   if (cfg.phase === 'aim' && state.releasePoint) {
-    const me = state.players.find((p) => p.username === state.account.username);
     if (me) {
       const { x, y } = state.releasePoint;
       const g = G.shotGeometry(x, y, R);
@@ -1190,8 +1302,11 @@ function renderChoosePhase(box) {
     return;
   }
 
+  const myPos = state.players.find((p) => p.username === state.account.username);
+  const posText = myPos ? `(${Math.round(Number(myPos.pos_x))}, ${Math.round(Number(myPos.pos_y))})` : '待分配';
   box.innerHTML = `<div class="phase-card">
     <h2>本轮行动</h2>
+    <p class="coord-line">你的战场坐标：<b>${posText}</b>　·　你的位置即坐标系原点 O</p>
     <p>请选择你本轮的行动：</p>
     <div class="choice-grid">
       <button class="choice-btn" id="choice-move">
@@ -1225,7 +1340,7 @@ async function onTeacherGoAim() {
   try {
     if (anyMove) {
       // 老师触发全体重新定位
-      const positions = G.distributeAroundEdge(state.players, WORLD.width, WORLD.height);
+      const positions = G.distributeAroundEdge(state.players, WORLD.width, WORLD.height, Number(cfg.orbit_radius || WORLD.defaultOrbit));
       await DB.assignPositions(positions);
       await DB.setConfigFields({ phase: 'moving' });
       toast('有玩家选择移动，正在重新部署全体位置', 'info');
@@ -1281,37 +1396,48 @@ function renderAimPhase(box) {
   }
 
   const R = Number(cfg.orbit_radius);
-  box.innerHTML = `<div class="phase-card wide">
-    <h2>输入释放坐标</h2>
-    <p>以你自己为原点，输入炮弹释放点的 <b>X 坐标</b>（范围 −${R} ~ +${R}），并选择 <b>Y 方向</b>。</p>
-    <div class="form-row">
-      <label>X 坐标<input type="number" id="release-x" min="${-R}" max="${R}" step="1" value="0"></label>
-      <label>Y 方向
-        <select id="release-sign">
-          <option value="1">+Y（上方，y = +√）</option>
-          <option value="-1">−Y（下方，y = −√）</option>
-        </select>
+  let sign = state.releasePoint && state.releasePoint.sign ? state.releasePoint.sign : 1;
+  box.innerHTML = `<div class="phase-card wide aim-card">
+    <h2>① 输入发射坐标</h2>
+    <p>以你自己为原点 O：先输入 <b>X 坐标</b>（范围 −${R} ~ +${R}），再从两个对应的 <b>Y 坐标</b> 中选一个。炮弹发射前沿圆周顺时针旋转。</p>
+    <div class="form-row aim-row">
+      <label>X 坐标（−${R} ~ +${R}）
+        <input type="number" id="release-x" min="${-R}" max="${R}" step="1" value="0">
+        <input type="range" id="release-x-range" min="${-R}" max="${R}" step="1" value="0">
       </label>
+      <div class="y-choices">
+        <div class="choice-label">Y 坐标（二选一）</div>
+        <button type="button" class="y-choice" id="y-plus" data-sign="1">+Y = +<span id="y-plus-val">0.0</span></button>
+        <button type="button" class="y-choice" id="y-minus" data-sign="-1">−Y = −<span id="y-minus-val">0.0</span></button>
+      </div>
     </div>
-    <p class="hint" id="release-preview">提示：释放点在以你为圆心、半径 ${R} 的圆周上。</p>
+    <p class="hint" id="release-preview">释放点位于以你为圆心、半径 ${R} 的圆周上。</p>
     <div class="form-actions">
-      <button class="btn ghost" id="btn-preview">预览轨迹</button>
-      <button class="btn primary" id="btn-submit-shot">锁定发射</button>
+      <button class="btn primary big" id="btn-submit-shot">② 锁定并发射</button>
     </div>
   </div>`;
 
   const updatePreview = () => {
-    const x = Number($('#release-x').value);
-    const sign = Number($('#release-sign').value);
-    const ys = G.candidateYs(x, R);
-    const y = sign > 0 ? Math.abs(ys[0]) : -Math.abs(ys[0]);
+    const raw = Number($('#release-x').value);
+    const x = Math.max(-R, Math.min(R, Number.isFinite(raw) ? raw : 0));
+    const yAbs = Math.abs(G.candidateYs(x, R)[0]);
+    const y = sign > 0 ? yAbs : -yAbs;
+    $('#y-plus-val').textContent = yAbs.toFixed(1);
+    $('#y-minus-val').textContent = yAbs.toFixed(1);
+    $('#release-x-range').value = String(x);
+    $('#y-plus').classList.toggle('active', sign > 0);
+    $('#y-minus').classList.toggle('active', sign < 0);
     state.releasePoint = { x, y, sign };
-    $('#release-preview').textContent = `释放点 (${x.toFixed(1)}, ${y.toFixed(1)})，满足 x² + y² = ${R}²`;
+    $('#release-preview').textContent = `释放点 (${x.toFixed(1)}, ${y.toFixed(1)})，满足 x² + y² = ${R}²；炮弹沿顺时针切线飞出。`;
     renderCanvas();
   };
   $('#release-x').addEventListener('input', updatePreview);
-  $('#release-sign').addEventListener('change', updatePreview);
-  $('#btn-preview').onclick = updatePreview;
+  $('#release-x-range').addEventListener('input', (e) => {
+    $('#release-x').value = e.target.value;
+    updatePreview();
+  });
+  $('#y-plus').onclick = () => { sign = 1; updatePreview(); };
+  $('#y-minus').onclick = () => { sign = -1; updatePreview(); };
   $('#btn-submit-shot').onclick = () => onSubmitShot();
   updatePreview();
 }
@@ -1319,7 +1445,7 @@ function renderAimPhase(box) {
 async function onSubmitShot() {
   const R = Number(state.config.orbit_radius);
   const x = Number($('#release-x').value);
-  const sign = Number($('#release-sign').value);
+  const sign = state.releasePoint ? state.releasePoint.sign : 1;
   if (!Number.isFinite(x) || Math.abs(x) > R) {
     toast(`X 坐标需在 −${R} ~ +${R} 之间`, 'error');
     return;
@@ -1513,7 +1639,7 @@ async function startGame() {
   try {
     await DB.resetAllScores();
     await DB.clearDecisions(1);
-    const positions = G.distributeAroundEdge(state.players, WORLD.width, WORLD.height);
+    const positions = G.distributeAroundEdge(state.players, WORLD.width, WORLD.height, Number(state.config.orbit_radius || WORLD.defaultOrbit));
     await DB.assignPositions(positions);
     await DB.setConfigFields({ phase: 'choose', current_round: 1, phase_ends_at: null });
     closeSettings();
