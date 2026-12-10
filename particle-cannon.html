@@ -317,6 +317,52 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
   .canvas-wrap { min-height: 300px; }
 }
 
+/* ================= 可视模式：不显示任何坐标的发光界面 ================= */
+body.mode-visual {
+  background:
+    radial-gradient(1100px 620px at 8% -8%, rgba(53,242,160,0.16), transparent 55%),
+    radial-gradient(980px 620px at 102% 108%, rgba(120,110,255,0.16), transparent 55%),
+    radial-gradient(circle at 50% 40%, rgba(70,203,217,0.06), transparent 45%),
+    #060d14;
+}
+body.mode-visual .topbar,
+body.mode-visual .sidebar,
+body.mode-visual .phase-card,
+body.mode-visual .drawer {
+  background: linear-gradient(160deg, rgba(21,46,55,0.92), rgba(9,17,25,0.94));
+  border-color: rgba(128,232,224,0.2);
+  box-shadow: 0 12px 42px rgba(2,8,14,0.45), inset 0 1px 0 rgba(255,255,255,0.05);
+}
+body.mode-visual .topbar { border-bottom-color: rgba(128,232,224,0.22); }
+body.mode-visual .canvas-wrap {
+  border-color: rgba(128,232,224,0.26);
+  box-shadow: 0 0 48px rgba(70,203,217,0.11);
+}
+body.mode-visual #battlefield { cursor: grab; touch-action: none; }
+body.mode-visual .btn.primary {
+  background: linear-gradient(135deg, #35F2A0, #46CBD9);
+  border-color: transparent;
+  color: #04120f;
+  box-shadow: 0 8px 26px rgba(53,242,160,0.28);
+}
+body.mode-visual .btn.primary:hover { filter: brightness(1.1); }
+body.mode-visual .phase-card { border-left-color: #46CBD9; }
+body.mode-visual .phase-card h2 { color: #9BFFF0; letter-spacing: 0.04em; }
+body.mode-visual .player-row { background: rgba(9,24,32,0.72); }
+body.mode-visual .player-row.me { border-left-color: var(--green); background: rgba(53,242,160,0.08); }
+body.mode-visual .choice-btn { background: rgba(9,24,32,0.74); }
+body.mode-visual .choice-btn:hover { border-color: #46CBD9; box-shadow: 0 8px 24px rgba(70,203,217,0.18); }
+body.mode-visual .canvas-caption { color: #A9DCD6; }
+
+/* 可视模式下不出现任何坐标读数（老师设置面板不受影响） */
+body.mode-visual #pos-badge,
+body.mode-visual #tolerance-badge,
+body.mode-visual .coord-title,
+body.mode-visual #coord-list { display: none !important; }
+body.mode-visual .score-rule { border-top-color: rgba(128,232,224,0.16); }
+body.mode-visual .visual-card { border-left-color: #FF7A45 !important; }
+body.mode-visual .visual-card h2 { color: #FFB487; }
+
 </style>
   <!-- CloudBase JS SDK v3 -->
   <script src="https://static.cloudbase.net/cloudbase-js-sdk/3.11.3/cloudbase.full.js"></script>
@@ -411,7 +457,7 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
     <main class="stage">
       <div class="canvas-wrap">
         <canvas id="battlefield"></canvas>
-        <div class="canvas-caption">战场布局对所有玩家完全一致 · 标签为以你为原点的相对坐标 · 橙色光点顺时针绕行</div>
+        <div id="canvas-caption" class="canvas-caption">战场布局对所有玩家完全一致 · 标签为以你为原点的相对坐标 · 橙色光点顺时针绕行</div>
       </div>
       <div id="phase-panel" class="phase-panel"></div>
     </main>
@@ -437,8 +483,15 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
           <label>命中误差 (px)<input id="setting-tolerance" type="number" min="1" value="24"></label>
           <label>瞄准时长 (秒)<input id="setting-aim" type="number" min="10" value="120"></label>
           <label>炮台半径 (px)<input id="setting-orbit" type="number" min="40" value="150"></label>
+          <label class="mode-field">控制模式
+            <select id="setting-mode">
+              <option value="math">数学模式 · 输入 X 与 Y</option>
+              <option value="visual">可视模式 · 拖拽发射点（不显示坐标）</option>
+            </select>
+          </label>
         </div>
         <button id="btn-save-settings" class="btn primary block">保存参数</button>
+        <p class="hint">可视模式下界面不显示任何坐标，学生直接拖动自己圆周上的发射点决定炮弹方向。</p>
       </section>
 
       <section class="setting-section">
@@ -791,6 +844,17 @@ function shotGeometry(x, y, R) {
   };
 }
 
+/* 可视模式：由圆周角度求发射点相对坐标与顺时针切线方向。
+ * 角度为世界坐标（y 轴朝上）下的弧度，与拖拽落点一致。
+ */
+function shotFromAngle(angle, R) {
+  const x = R * Math.cos(angle);
+  const y = R * Math.sin(angle);
+  const g = shotGeometry(x, y, R);
+  if (!g) return null;
+  return { x, y, dx: g.dx, dy: g.dy };
+}
+
 /* 点到射线的距离；返回 { dist, t }，t<0 表示在射线反方向（不会命中） */
 function pointToRay(px, py, dx, dy, qx, qy) {
   const vx = qx - px;
@@ -963,7 +1027,7 @@ function settleRound(decisions, players, radius, tolerance) {
   return { hitsByShooter, scoreDelta, details };
 }
 
-const G = { candidateYs, shotGeometry, pointToRay, resolveHits, distributeAroundEdge, findSpawnPosition, teacherPosition, settleRound };
+const G = { candidateYs, shotGeometry, shotFromAngle, pointToRay, resolveHits, distributeAroundEdge, findSpawnPosition, teacherPosition, settleRound };
 /* app */
 /* ============================================================
  * 粒子加速炮 · 主应用
@@ -985,9 +1049,22 @@ const state = {
   pollId: null,
   rafId: null,
   orbitAngle: 0,
+  visualAngle: null, // 可视模式下当前选定的发射点角度（世界坐标弧度）
+  canvasMap: null, // 屏幕 -> 世界的换算，供拖拽使用
+  dragging: false,
   lastPhaseSig: '',
   view: 'login', // login | game
 };
+
+function isVisual() {
+  return !!(state.config && state.config.control_mode === 'visual');
+}
+
+function canCurrentUserAttack() {
+  if (state.account.role !== 'student') return false;
+  const mine = state.decisions.find((d) => d.username === state.account.username);
+  return !!(mine && mine.decision === 'attack' && mine.release_x == null);
+}
 
 /* ---------------- 工具 ---------------- */
 function escapeHtml(s) {
@@ -1190,6 +1267,22 @@ function startPolling() {
 function renderByPhase() {
   const cfg = state.config;
   if (!cfg) return;
+  document.body.classList.toggle('mode-visual', isVisual());
+  const caption = $('#canvas-caption');
+  if (caption) {
+    caption.textContent = isVisual()
+      ? '按住你自己的橙色炮弹并拖动，箭头即炮弹飞出的方向'
+      : '战场布局对所有玩家完全一致 · 标签为以你为原点的相对坐标 · 橙色光点顺时针绕行';
+  }
+  // 可视模式的拖拽角度：每轮瞄准开始时初始化，非瞄准阶段清空
+  if (cfg.phase !== 'aim') {
+    state.visualAngle = null;
+  } else if (isVisual() && state.account.role === 'student' && state.visualAngle == null) {
+    const mine = state.decisions.find((d) => d.username === state.account.username);
+    state.visualAngle = mine && mine.release_y != null
+      ? Math.atan2(Number(mine.release_y), Number(mine.release_x))
+      : 0;
+  }
   updateHud();
   renderPlayerList();
   renderCoordList();
@@ -1240,7 +1333,10 @@ function updateHud() {
 
   // 显示自己的战场坐标（每个玩家以自己的位置为原点）
   const posBadge = $('#pos-badge');
-  if (posBadge) {
+  if (isVisual()) {
+    if (posBadge) posBadge.textContent = '可视模式';
+    $('#tolerance-badge').textContent = '—';
+  } else if (posBadge) {
     if (state.account.role === 'teacher') {
       posBadge.textContent = '裁判视角';
     } else {
@@ -1300,6 +1396,7 @@ function renderPlayerList() {
 function renderCoordList() {
   const box = $('#coord-list');
   if (!box) return;
+  if (isVisual()) { box.innerHTML = ''; return; } // 可视模式不显示任何坐标
   const me = state.players.find((p) => p.username === state.account.username);
   const isTeacher = state.account.role === 'teacher';
   const ox = isTeacher ? 0 : (me ? Number(me.pos_x) : 0);
@@ -1366,6 +1463,12 @@ function renderCanvas(now) {
   const R = Number(cfg.orbit_radius || WORLD.defaultOrbit);
   const x0 = toX(0), y0 = toY(WORLD.height);
   const x1 = toX(WORLD.width), y1 = toY(0);
+  state.canvasMap = { offX, offY, s, W, H };
+
+  if (isVisual()) {
+    renderVisualScene({ ctx, W, H, s, toX, toY, R, x0, y0, x1, y1, now });
+    return;
+  }
 
   ctx.fillStyle = '#0B1014';
   ctx.fillRect(0, 0, W, H);
@@ -1555,6 +1658,154 @@ function renderCanvas(now) {
   }
 }
 
+/* ---------------- 可视模式：不显示任何坐标的发光战场 ---------------- */
+function renderVisualScene(o) {
+  const { ctx, W, H, s, toX, toY, R, x0, y0, x1, y1 } = o;
+  const cfg = state.config;
+  const t = o.now != null ? o.now : performance.now();
+  const me = state.players.find((p) => p.username === state.account.username);
+  const inAim = cfg.phase === 'aim';
+  const myTurn = inAim && canCurrentUserAttack();
+
+  // 背景：深空渐变 + 中心柔光 + 稳定星点（无任何刻度与数字）
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#06121b');
+  bg.addColorStop(0.55, '#0a1b24');
+  bg.addColorStop(1, '#111529');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  const halo = ctx.createRadialGradient(W * 0.5, H * 0.45, 8, W * 0.5, H * 0.45, Math.max(W, H) * 0.62);
+  halo.addColorStop(0, 'rgba(70,203,217,0.11)');
+  halo.addColorStop(1, 'rgba(70,203,217,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+  const rnd = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+  for (let k = 0; k < 90; k++) {
+    ctx.fillStyle = `rgba(226,242,238,${(0.10 + rnd(k + 201) * 0.38).toFixed(2)})`;
+    ctx.fillRect(rnd(k + 1) * W, rnd(k + 101) * H, 1.3, 1.3);
+  }
+
+  ctx.save();
+  ctx.shadowBlur = 26;
+  ctx.shadowColor = 'rgba(70,203,217,0.4)';
+  ctx.strokeStyle = 'rgba(128,232,224,0.34)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  ctx.restore();
+
+  // 玩家：发光炮台圆 + 圆心，标签只有名字
+  for (const p of state.players) {
+    if (p.role && p.role !== 'student') continue;
+    const px = toX(p.pos_x), py = toY(p.pos_y);
+    const isMe = p.username === state.account.username;
+    ctx.save();
+    ctx.shadowBlur = isMe ? 18 : 9;
+    ctx.shadowColor = isMe ? 'rgba(53,242,160,0.5)' : 'rgba(70,203,217,0.3)';
+    ctx.beginPath();
+    ctx.arc(px, py, R * s, 0, Math.PI * 2);
+    ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.5)' : 'rgba(70,203,217,0.22)';
+    ctx.lineWidth = isMe ? 2 : 1.2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px, py, isMe ? 9 : 6, 0, Math.PI * 2);
+    ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
+    ctx.shadowBlur = isMe ? 28 : 14;
+    ctx.fill();
+    ctx.restore();
+    drawTag(ctx, isMe ? `${p.display_name} · 你` : p.display_name, px, py - 16,
+      isMe ? '#8BFFD0' : '#D6E6E2', 'rgba(6,18,27,0.82)');
+  }
+
+  // 顺时针绕行的炮弹；自己瞄准时的炮弹停在拖拽选定的角度
+  if (['choose', 'moving', 'aim'].includes(cfg.phase)) {
+    state.players.forEach((p, i) => {
+      if (p.role && p.role !== 'student') return;
+      const isMe = p.username === state.account.username;
+      let a = -(t / 1000) * 1.5 + i * 0.9;
+      if (myTurn && state.visualAngle != null) a = state.visualAngle;
+      const px = Number(p.pos_x), py = Number(p.pos_y);
+      const cx = toX(px + R * Math.cos(a)), cy = toY(py + R * Math.sin(a));
+
+      ctx.save();
+      ctx.shadowBlur = isMe ? 24 : 10;
+      ctx.shadowColor = 'rgba(255,122,69,0.9)';
+      // 拖尾
+      ctx.beginPath();
+      for (let k = 0; k <= 12; k++) {
+        const aa = a + 0.55 * (1 - k / 12);
+        const tx = toX(px + R * Math.cos(aa)), ty = toY(py + R * Math.sin(aa));
+        if (k === 0) ctx.moveTo(tx, ty); else ctx.lineTo(tx, ty);
+      }
+      ctx.strokeStyle = 'rgba(255,122,69,0.35)';
+      ctx.lineWidth = isMe ? 4 : 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, isMe ? 8 : 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#FF7A45';
+      ctx.fill();
+      ctx.restore();
+
+      if (myTurn) {
+        const shot = G.shotFromAngle(a, R);
+        if (shot) {
+          // 可拖动的手柄
+          ctx.beginPath();
+          ctx.arc(cx, cy, 15, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,170,120,0.9)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          // 长虚线预判轨迹
+          ctx.save();
+          ctx.setLineDash([10, 10]);
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + shot.dx * WORLD.width * 1.2 * s, cy - shot.dy * WORLD.width * 1.2 * s);
+          ctx.strokeStyle = 'rgba(255,154,90,0.32)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+          // 发射方向箭头
+          const ex = cx + shot.dx * 110 * s, ey = cy - shot.dy * 110 * s;
+          const ang = Math.atan2(-shot.dy, shot.dx);
+          ctx.save();
+          ctx.shadowBlur = 14;
+          ctx.shadowColor = 'rgba(255,122,69,0.8)';
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey);
+          ctx.strokeStyle = 'rgba(255,175,125,0.95)'; ctx.lineWidth = 2.5; ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(ex, ey);
+          ctx.lineTo(ex - 12 * Math.cos(ang - 0.45), ey - 12 * Math.sin(ang - 0.45));
+          ctx.lineTo(ex - 12 * Math.cos(ang + 0.45), ey - 12 * Math.sin(ang + 0.45));
+          ctx.closePath(); ctx.fillStyle = '#FF9A5A'; ctx.fill();
+          ctx.restore();
+        }
+      }
+    });
+  }
+
+  // 揭晓阶段：发光轨迹，不显示数值
+  if (cfg.phase === 'reveal') {
+    for (const d of state.decisions) {
+      if (d.decision !== 'attack' || d.release_x == null || d.release_y == null) continue;
+      const shooter = state.players.find((p) => p.username === d.username);
+      if (!shooter) continue;
+      const rx = Number(d.release_x), ry = Number(d.release_y);
+      const gx = Number(shooter.pos_x) + rx, gy = Number(shooter.pos_y) + ry;
+      const dx = d.dir_x != null ? Number(d.dir_x) : ry / (Math.hypot(rx, ry) || 1);
+      const dy = d.dir_y != null ? Number(d.dir_y) : -rx / (Math.hypot(rx, ry) || 1);
+      ctx.save();
+      ctx.shadowBlur = 16;
+      ctx.shadowColor = 'rgba(255,122,69,0.65)';
+      ctx.beginPath(); ctx.moveTo(toX(gx), toY(gy));
+      ctx.lineTo(toX(gx + dx * WORLD.width * 1.5), toY(gy + dy * WORLD.width * 1.5));
+      ctx.strokeStyle = 'rgba(255,150,95,0.8)'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.beginPath(); ctx.arc(toX(gx), toY(gy), 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#FF7A45'; ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
 /* ---------------- 选择阶段 ---------------- */
 function renderChoosePhase(box) {
   const cfg = state.config;
@@ -1584,9 +1835,12 @@ function renderChoosePhase(box) {
 
   const myPos = state.players.find((p) => p.username === state.account.username);
   const posText = myPos ? `(${Math.round(Number(myPos.pos_x))}, ${Math.round(Number(myPos.pos_y))})` : '待分配';
+  const coordLine = isVisual()
+    ? ''
+    : `<p class="coord-line">你的战场坐标：<b>${posText}</b>　·　你的位置即坐标系原点 O</p>`;
   box.innerHTML = `<div class="phase-card">
     <h2>本轮行动</h2>
-    <p class="coord-line">你的战场坐标：<b>${posText}</b>　·　你的位置即坐标系原点 O</p>
+    ${coordLine}
     <p>请选择你本轮的行动：</p>
     <div class="choice-grid">
       <button class="choice-btn" id="choice-move">
@@ -1659,7 +1913,7 @@ function renderAimPhase(box) {
   if (isTeacher) {
     box.innerHTML = `<div class="phase-card">
       <h2>攻击阶段 · 进行中</h2>
-      <p>学生正在输入释放坐标。倒计时结束后将自动揭晓轨迹与命中结果。</p>
+      <p>${isVisual() ? '学生正在拖动炮弹选择发射方向' : '学生正在输入释放坐标'}。倒计时结束后将自动揭晓轨迹与命中结果。</p>
       <p class="hint">当前已提交 ${state.decisions.filter((d) => d.release_x != null).length} 人。</p>
     </div>`;
     return;
@@ -1671,7 +1925,20 @@ function renderAimPhase(box) {
   }
 
   if (submitted) {
-    box.innerHTML = `<div class="phase-card"><h2>已锁定坐标</h2><p>释放点 (${Number(myDecision.release_x).toFixed(1)}, ${Number(myDecision.release_y).toFixed(1)}) 已提交。</p><p class="hint">等待倒计时结束揭晓结果。</p></div>`;
+    box.innerHTML = isVisual()
+      ? `<div class="phase-card"><h2>发射方向已锁定</h2><p>炮弹已就位，等待倒计时结束揭晓结果。</p></div>`
+      : `<div class="phase-card"><h2>已锁定坐标</h2><p>释放点 (${Number(myDecision.release_x).toFixed(1)}, ${Number(myDecision.release_y).toFixed(1)}) 已提交。</p><p class="hint">等待倒计时结束揭晓结果。</p></div>`;
+    return;
+  }
+
+  if (isVisual()) {
+    box.innerHTML = `<div class="phase-card wide aim-card visual-card">
+      <h2>① 拖动炮弹，选择发射方向</h2>
+      <p>在战场上按住你自己圆周上的<b>橙色炮弹</b>并拖动，箭头指向炮弹飞出的方向。松手即可反复调整。</p>
+      <p class="hint">炮弹发射前会顺时针绕行；锁定后本轮不可更改。</p>
+      <div class="form-actions"><button class="btn primary big" id="btn-submit-shot">② 锁定并发射</button></div>
+    </div>`;
+    $('#btn-submit-shot').onclick = () => onSubmitShot();
     return;
   }
 
@@ -1724,25 +1991,33 @@ function renderAimPhase(box) {
 
 async function onSubmitShot() {
   const R = Number(state.config.orbit_radius);
-  const x = Number($('#release-x').value);
-  const sign = state.releasePoint ? state.releasePoint.sign : 1;
-  if (!Number.isFinite(x) || Math.abs(x) > R) {
-    toast(`X 坐标需在 −${R} ~ +${R} 之间`, 'error');
-    return;
+  let x, y, dx, dy;
+  if (isVisual()) {
+    const shot = G.shotFromAngle(state.visualAngle == null ? 0 : state.visualAngle, R);
+    if (!shot) return;
+    ({ x, y, dx, dy } = shot);
+  } else {
+    x = Number($('#release-x').value);
+    const sign = state.releasePoint ? state.releasePoint.sign : 1;
+    if (!Number.isFinite(x) || Math.abs(x) > R) {
+      toast(`X 坐标需在 −${R} ~ +${R} 之间`, 'error');
+      return;
+    }
+    const ys = G.candidateYs(x, R);
+    y = sign > 0 ? Math.abs(ys[0]) : -Math.abs(ys[0]);
+    const g = G.shotGeometry(x, y, R);
+    dx = g.dx; dy = g.dy;
   }
-  const ys = G.candidateYs(x, R);
-  const y = sign > 0 ? Math.abs(ys[0]) : -Math.abs(ys[0]);
-  const g = G.shotGeometry(x, y, R);
   try {
     await DB.upsertDecision(state.account.username, state.config.current_round, {
       decision: 'attack',
       release_x: x,
       release_y: y,
-      dir_x: g.dx,
-      dir_y: g.dy,
+      dir_x: dx,
+      dir_y: dy,
     });
     state.releasePoint = null;
-    toast('发射坐标已锁定', 'success');
+    toast(isVisual() ? '发射方向已锁定' : '发射坐标已锁定', 'success');
     await refreshAll();
   } catch (e) {
     toast('提交失败：' + e.message, 'error');
@@ -1797,7 +2072,7 @@ function renderRevealPhase(box) {
       const hitText = d.hits.length
         ? d.hits.map((h) => {
             const n = state.players.find((p) => p.username === h.username)?.display_name || h.username;
-            return `${escapeHtml(n)}（${h.dist}px）`;
+            return isVisual() ? escapeHtml(n) : `${escapeHtml(n)}（${h.dist}px）`;
           }).join('、')
         : '未命中';
       html += `<div class="reveal-row">
@@ -1921,6 +2196,7 @@ async function renderSettings() {
   $('#setting-tolerance').value = cfg.tolerance;
   $('#setting-aim').value = cfg.aim_seconds;
   $('#setting-orbit').value = cfg.orbit_radius;
+  $('#setting-mode').value = cfg.control_mode === 'visual' ? 'visual' : 'math';
 
   const joinStatus = (s) => {
     if (s.is_online) return '<span class="join-status online">在场</span>';
@@ -1960,7 +2236,8 @@ async function saveSettings() {
   const aimSeconds = Math.max(10, Number($('#setting-aim').value) || 120);
   const orbitRadius = Math.max(40, Number($('#setting-orbit').value) || 150);
   try {
-    await DB.updateConfig({ total_rounds: totalRounds, tolerance, aim_seconds: aimSeconds, orbit_radius: orbitRadius });
+    const controlMode = $('#setting-mode').value === 'visual' ? 'visual' : 'math';
+    await DB.updateConfig({ total_rounds: totalRounds, tolerance, aim_seconds: aimSeconds, orbit_radius: orbitRadius, control_mode: controlMode });
     toast('设置已保存', 'success');
     await refreshAll();
   } catch (e) {
@@ -2031,6 +2308,51 @@ function bindEvents() {
   $('#btn-add-student').onclick = addStudent;
   $('#btn-start-game').onclick = startGame;
   $('#btn-end-game').onclick = endGame;
+
+  // 可视模式：拖拽自己圆周上的发射点
+  const battlefield = $('#battlefield');
+  const pointerAngle = (ev) => {
+    if (!state.canvasMap || !state.config) return null;
+    const rect = battlefield.getBoundingClientRect();
+    const sx = ev.clientX - rect.left;
+    const sy = ev.clientY - rect.top;
+    const { offX, offY, s } = state.canvasMap;
+    const wx = (sx - offX) / s;
+    const wy = WORLD.height - (sy - offY) / s;
+    const me = state.players.find((p) => p.username === state.account.username);
+    if (!me) return null;
+    const dx = wx - Number(me.pos_x);
+    const dy = wy - Number(me.pos_y);
+    if (Math.hypot(dx, dy) < 15) return null;
+    return Math.atan2(dy, dx);
+  };
+  battlefield.addEventListener('pointerdown', (ev) => {
+    if (!isVisual() || !canCurrentUserAttack()) return;
+    const a = pointerAngle(ev);
+    if (a == null) return;
+    state.visualAngle = a;
+    state.dragging = true;
+    battlefield.style.cursor = 'grabbing';
+    try { battlefield.setPointerCapture(ev.pointerId); } catch (_) {}
+    ev.preventDefault();
+    renderCanvas();
+  });
+  battlefield.addEventListener('pointermove', (ev) => {
+    if (!state.dragging || !isVisual() || !canCurrentUserAttack()) return;
+    const a = pointerAngle(ev);
+    if (a == null) return;
+    state.visualAngle = a;
+    renderCanvas();
+    ev.preventDefault();
+  });
+  const stopDrag = (ev) => {
+    if (!state.dragging) return;
+    state.dragging = false;
+    battlefield.style.cursor = '';
+    try { battlefield.releasePointerCapture(ev.pointerId); } catch (_) {}
+  };
+  battlefield.addEventListener('pointerup', stopDrag);
+  battlefield.addEventListener('pointercancel', stopDrag);
 
   // 关闭标签页/刷新时标记离线；in_game 不动，因此仍留在战场
   window.addEventListener('pagehide', () => {
