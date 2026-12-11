@@ -287,6 +287,75 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .add-student { display: flex; flex-direction: column; gap: 8px; }
 .add-student input { font-size: 12px; }
 
+/* ---------------- 老师端：实时排名（投影展示） ---------------- */
+.teacher-rank-wrap { margin-bottom: 18px; }
+.teacher-rank { display: flex; flex-direction: column; gap: 6px; }
+.teacher-rank-row {
+  display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px;
+  background: var(--bg); padding: 10px 12px; border-left: 2px solid transparent;
+}
+.teacher-rank-row.first { border-left-color: var(--orange); background: rgba(255,122,69,.09); }
+.teacher-rank-no { font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--orange); }
+.teacher-rank-name { font-size: 13px; color: var(--paper); }
+.teacher-rank-name small { display: block; font-size: 9px; color: var(--muted); margin-top: 2px; }
+.teacher-rank-score { font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--paper); }
+
+/* ---------------- 倒计时：半透明覆盖战场 ---------------- */
+.countdown-overlay {
+  position: absolute; inset: 0; z-index: 8;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgba(6,18,27,.18), rgba(6,18,27,.52));
+}
+.countdown-overlay span {
+  font-family: var(--font-display); font-weight: 900;
+  font-size: clamp(48px, 9vw, 110px); line-height: 1;
+  color: rgba(53,242,160,.9); text-shadow: 0 0 34px rgba(53,242,160,.55);
+}
+.countdown-overlay small { color: rgba(232,240,238,.72); letter-spacing: .34em; font-size: 11px; margin-top: 10px; }
+.countdown-overlay.urgent span { color: #FF7A45; text-shadow: 0 0 40px rgba(255,122,69,.75); }
+.countdown-overlay.urgent small { color: #FFB487; }
+
+/* ---------------- 选择阶段：老师端半透明选择面板 ---------------- */
+.choice-popup {
+  position: absolute; top: 14px; right: 14px; z-index: 12;
+  width: 210px; max-height: calc(100% - 28px); overflow-y: auto;
+  background: rgba(6,18,27,.82); backdrop-filter: blur(7px);
+  border: 1px solid rgba(128,232,224,.35);
+  box-shadow: 0 12px 34px rgba(0,0,0,.5);
+  padding: 12px 12px 8px;
+}
+.choice-popup-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-family: var(--font-display); font-size: 12px; color: #9BFFF0; margin-bottom: 8px;
+}
+.choice-popup-head .icon-btn { font-size: 18px; line-height: 1; padding: 0; }
+.choice-popup-list { display: flex; flex-direction: column; gap: 4px; }
+.choice-popup.minimized .choice-popup-list,
+.choice-popup.minimized .hint { display: none; }
+.choice-popup-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: rgba(255,255,255,.04); padding: 6px 8px; font-size: 11px;
+}
+.choice-popup-row .st-pending { color: var(--orange); font-weight: 700; }
+.choice-popup-row .st-attack { color: var(--green); }
+.choice-popup-row .st-move { color: var(--cyan); }
+.choice-popup .hint { font-size: 9px !important; margin: 8px 0 0 !important; }
+
+/* ---------------- 老师端：一屏内看全控制面板 ---------------- */
+body.role-teacher .game-view { height: 100vh; overflow: hidden; }
+body.role-teacher .topbar { padding: 8px 18px; }
+body.role-teacher .layout { padding: 10px 18px; gap: 12px; overflow: hidden; }
+body.role-teacher .sidebar { overflow-y: auto; padding: 12px; }
+body.role-teacher .canvas-wrap { min-height: 200px; }
+body.role-teacher .phase-panel { min-height: 0; max-height: 38vh; overflow-y: auto; }
+body.role-teacher .phase-card { padding: 10px 14px; }
+body.role-teacher .phase-card h2 { font-size: 14px; margin: 0 0 5px; }
+body.role-teacher .phase-card p { margin: 3px 0 8px; font-size: 11px; }
+body.role-teacher .phase-card .hint { margin: 6px 0 0 !important; }
+body.role-teacher .btn { padding: 7px 12px; font-size: 11px; }
+body.role-teacher .panel-title { margin-bottom: 10px; }
+
 /* ---------------- Toast ---------------- */
 .toast {
   position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px);
@@ -443,6 +512,10 @@ body.mode-visual .visual-card h2 { color: #FFB487; }
 
   <div class="layout">
     <aside class="sidebar">
+      <div id="teacher-rank-wrap" class="teacher-rank-wrap hidden">
+        <h3 class="panel-title">实时排名 · 投影展示</h3>
+        <div id="teacher-rank" class="teacher-rank"></div>
+      </div>
       <h3 class="panel-title">战场榜单</h3>
       <div id="player-list" class="player-list"></div>
       <h3 class="panel-title coord-title">相对坐标（你为原点 O）</h3>
@@ -457,6 +530,12 @@ body.mode-visual .visual-card h2 { color: #FFB487; }
     <main class="stage">
       <div class="canvas-wrap">
         <canvas id="battlefield"></canvas>
+        <div id="countdown-overlay" class="countdown-overlay hidden"><span id="countdown-value">--:--</span><small>发射倒计时</small></div>
+        <div id="choice-popup" class="choice-popup hidden">
+          <div class="choice-popup-head"><span>学生选择</span><button id="choice-popup-toggle" class="icon-btn" title="收起/展开">−</button></div>
+          <div id="choice-popup-list" class="choice-popup-list"></div>
+          <p class="hint">橙色「未提交」的学生需要提醒</p>
+        </div>
         <div id="canvas-caption" class="canvas-caption">战场布局对所有玩家完全一致 · 标签为以你为原点的相对坐标 · 橙色光点顺时针绕行</div>
       </div>
       <div id="phase-panel" class="phase-panel"></div>
@@ -1063,6 +1142,9 @@ const state = {
   lastPhaseSig: '',
   lastPhase: null, // 用于检测进入/离开揭晓阶段，驱动发射动画
   revealStartedAt: null, // 揭晓动画起始时间（performance.now()）
+  revealResult: null, // 揭晓阶段的命中结算缓存
+  timerKey: null, // 倒计时计时器标识，避免轮询反复重建
+  lastSpokenSecond: null, // 最后5秒语音去重
   view: 'login', // login | game
 };
 
@@ -1189,6 +1271,10 @@ async function doLogout() {
   if (state.rafId) cancelAnimationFrame(state.rafId);
   state.rafId = null;
   state.lastPhaseSig = '';
+  state.timerKey = null;
+  state.lastSpokenSecond = null;
+  state.revealResult = null;
+  document.body.classList.remove('role-teacher');
   showLogin();
 }
 
@@ -1240,8 +1326,10 @@ async function enterGame() {
   $('#game-view').classList.remove('hidden');
   $('#who-am-i').textContent = `${state.account.displayName} · ${state.account.role === 'teacher' ? '老师' : '学生'}`;
 
-  // 老师专属入口
-  $('#settings-fab').style.display = state.account.role === 'teacher' ? 'flex' : 'none';
+  // 老师专属入口 + 老师端紧凑布局（一屏看全控制面板）
+  const isTeacher = state.account.role === 'teacher';
+  $('#settings-fab').style.display = isTeacher ? 'flex' : 'none';
+  document.body.classList.toggle('role-teacher', isTeacher);
 
   await refreshAll();
   startPolling();
@@ -1279,8 +1367,13 @@ function renderByPhase() {
   if (!cfg) return;
   // 进入揭晓阶段时启动发射动画计时；离开时清空
   if (cfg.phase !== state.lastPhase) {
-    if (cfg.phase === 'reveal') state.revealStartedAt = performance.now();
-    else state.revealStartedAt = null;
+    if (cfg.phase === 'reveal') {
+      state.revealStartedAt = performance.now();
+      state.revealResult = G.settleRound(state.decisions, state.players, Number(cfg.orbit_radius), Number(cfg.tolerance));
+    } else {
+      state.revealStartedAt = null;
+      state.revealResult = null;
+    }
     state.lastPhase = cfg.phase;
   }
   document.body.classList.toggle('mode-visual', isVisual());
@@ -1302,6 +1395,7 @@ function renderByPhase() {
   updateHud();
   renderPlayerList();
   renderCoordList();
+  renderChoicePopup();
   renderCanvas();
 
   const phaseBox = $('#phase-panel');
@@ -1364,29 +1458,60 @@ function updateHud() {
     }
   }
 
-  // 倒计时
-  clearInterval(state.timerId);
-  if (cfg.phase === 'aim' && cfg.phase_ends_at) {
-    const tick = () => {
-      const remaining = (new Date(cfg.phase_ends_at).getTime() - Date.now()) / 1000;
-      $('#timer').textContent = fmtClock(remaining);
-      if (remaining <= 0) {
-        clearInterval(state.timerId);
-        onAimTimeout();
-      }
-    };
-    tick();
-    state.timerId = setInterval(tick, 500);
-  } else if (cfg.phase === 'choose' && cfg.phase_ends_at) {
-    const tick = () => {
-      const remaining = (new Date(cfg.phase_ends_at).getTime() - Date.now()) / 1000;
-      $('#timer').textContent = fmtClock(remaining);
-    };
-    tick();
-    state.timerId = setInterval(tick, 500);
-  } else {
-    $('#timer').textContent = '--:--';
+  // 倒计时：叠加在战场中央；轮询期间不重建计时器，保证最后5秒语音准确
+  const overlay = $('#countdown-overlay');
+  const overlayVal = $('#countdown-value');
+  const showOverlay = cfg.phase === 'aim' && !!cfg.phase_ends_at;
+  if (overlay) {
+    overlay.classList.toggle('hidden', !showOverlay);
+    overlay.classList.remove('urgent');
   }
+  const timerKey = `${cfg.phase}|${cfg.phase_ends_at || ''}`;
+  if (timerKey !== state.timerKey) {
+    clearInterval(state.timerId);
+    state.timerKey = timerKey;
+    state.lastSpokenSecond = null;
+    if (cfg.phase_ends_at && (cfg.phase === 'aim' || cfg.phase === 'choose')) {
+      const tick = () => {
+        const remaining = (new Date(cfg.phase_ends_at).getTime() - Date.now()) / 1000;
+        const text = fmtClock(remaining);
+        $('#timer').textContent = text;
+        if (overlayVal) overlayVal.textContent = text;
+        if (cfg.phase === 'aim') {
+          overlay && overlay.classList.toggle('urgent', remaining <= 5);
+          const sec = Math.ceil(remaining);
+          if (sec > 0 && sec <= 5 && sec !== state.lastSpokenSecond) {
+            state.lastSpokenSecond = sec;
+            speakCountdown(sec);
+          }
+        }
+        if (remaining <= 0) {
+          clearInterval(state.timerId);
+          state.timerKey = null;
+          if (cfg.phase === 'aim') onAimTimeout();
+        }
+      };
+      tick();
+      state.timerId = setInterval(tick, 250);
+    } else {
+      $('#timer').textContent = '--:--';
+    }
+  }
+}
+
+/* 最后5秒语音倒计时（浏览器 Web Speech API，无需联网） */
+function speakCountdown(sec) {
+  try {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const words = { 5: '五', 4: '四', 3: '三', 2: '二', 1: '一' };
+    const u = new SpeechSynthesisUtterance(words[sec] || String(sec));
+    u.lang = 'zh-CN';
+    u.rate = 1.15;
+    u.pitch = 1.1;
+    u.volume = 1;
+    window.speechSynthesis.speak(u);
+  } catch (_) {}
 }
 
 /* ---------------- 玩家榜单 ---------------- */
@@ -1406,6 +1531,50 @@ function renderPlayerList() {
       </div>`;
     })
     .join('');
+
+  // 老师端左侧实时排名，供全班观看投影
+  const rankWrap = $('#teacher-rank-wrap');
+  if (rankWrap) {
+    const isTeacher = state.account.role === 'teacher';
+    rankWrap.classList.toggle('hidden', !isTeacher);
+    if (isTeacher) {
+      $('#teacher-rank').innerHTML = sorted.map((p, idx) => {
+        const d = state.decisions.find((x) => x.username === p.username);
+        const status = !d ? '未提交' : d.decision === 'move' ? '移动' : '攻击';
+        return `<div class="teacher-rank-row ${idx === 0 ? 'first' : ''}">
+          <span class="teacher-rank-no">#${idx + 1}</span>
+          <span class="teacher-rank-name">${escapeHtml(p.display_name)}<small>${status}${p.is_online ? '' : ' · 已离开'}</small></span>
+          <span class="teacher-rank-score">${p.score}</span>
+        </div>`;
+      }).join('') || `<div class="empty">暂无玩家</div>`;
+    }
+  }
+}
+
+/* ---------------- 选择阶段：老师端半透明实时选择面板 ---------------- */
+function renderChoicePopup() {
+  const box = $('#choice-popup');
+  if (!box) return;
+  const show = state.config && state.config.phase === 'choose' && state.account.role === 'teacher';
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  const list = $('#choice-popup-list');
+  const counts = { attack: 0, move: 0, pending: 0 };
+  list.innerHTML = state.players.map((p) => {
+    const d = state.decisions.find((x) => x.username === p.username);
+    const key = !d ? 'pending' : d.decision === 'move' ? 'move' : 'attack';
+    counts[key] += 1;
+    const label = key === 'pending' ? '未提交' : key === 'move' ? '移动' : '攻击';
+    return `<div class="choice-popup-row"><span>${escapeHtml(p.display_name)}</span><span class="st-${key}">${label}</span></div>`;
+  }).join('') || `<div class="choice-popup-row">暂无玩家</div>`;
+  list.insertAdjacentHTML('afterbegin', `<div class="choice-popup-row" style="background:rgba(53,242,160,.08)"><span>已提交</span><span class="st-attack">${counts.attack + counts.move} / ${state.players.length}</span></div>`);
+  if (!$('#choice-popup-toggle')._bound) {
+    $('#choice-popup-toggle')._bound = true;
+    $('#choice-popup-toggle').onclick = () => {
+      box.classList.toggle('minimized');
+      $('#choice-popup-toggle').textContent = box.classList.contains('minimized') ? '+' : '−';
+    };
+  }
 }
 
 /* ---------------- 相对坐标清单 ---------------- */
@@ -1469,6 +1638,7 @@ function drawShotAnimation(ctx, toX, toY, visual, now) {
   const shots = state.decisions.filter(
     (d) => d.decision === 'attack' && d.release_x != null && d.release_y != null
   );
+  const result = state.revealResult || G.settleRound(state.decisions, state.players, Number(cfg.orbit_radius), Number(cfg.tolerance));
 
   shots.forEach((d, i) => {
     const shooter = state.players.find((p) => p.username === d.username);
@@ -1509,6 +1679,28 @@ function drawShotAnimation(ctx, toX, toY, visual, now) {
     ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2);
     ctx.fillStyle = '#FF7A45'; ctx.fill();
     ctx.restore();
+
+    // 被命中玩家：炮弹飞过其位置后浮现哭泣表情
+    const detail = result.details && result.details[i];
+    if (detail && detail.hits && detail.hits.length) {
+      for (const h of detail.hits) {
+        const target = state.players.find((pp) => pp.username === h.username);
+        if (!target) continue;
+        const proj = (Number(target.pos_x) - gx) * dx + (Number(target.pos_y) - gy) * dy;
+        const hitP = Math.max(0, proj / maxLen);
+        if (p < hitP) continue;
+        const ex = toX(target.pos_x), ey = toY(target.pos_y);
+        const bob = Math.sin((t - started) / 170 + i) * 3;
+        ctx.save();
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = 'rgba(255,120,120,.55)';
+        ctx.font = '26px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('😭', ex, ey - 24 + bob);
+        ctx.restore();
+      }
+    }
   });
 }
 
