@@ -155,10 +155,19 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .timer { font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--green); min-width: 58px; text-align: center; }
 .whoami { color: var(--muted); font-size: 12px; border-left: 1px solid var(--line); padding-left: 12px; }
 
-/* ---------------- 布局 ---------------- */
-.layout { flex: 1; display: grid; grid-template-columns: 240px 1fr; gap: 18px; padding: 18px 22px; min-height: 0; }
-.sidebar { background: var(--panel); border: 1px solid var(--line); padding: 18px; }
-.status-sidebar { display: none; }
+/* ---------------- 布局：左信息 / 中战场 / 右控制 ---------------- */
+.layout {
+  flex: 1; display: grid;
+  grid-template-areas: "info stage controls";
+  grid-template-columns: clamp(190px, 19vw, 250px) minmax(0, 1fr) clamp(230px, 23vw, 320px);
+  gap: 14px; padding: 14px 18px; min-height: 0; overflow: hidden;
+}
+.info-sidebar { grid-area: info; }
+.stage { grid-area: stage; }
+.control-sidebar { grid-area: controls; }
+.sidebar { background: var(--panel); border: 1px solid var(--line); padding: 14px; min-width: 0; min-height: 0; overflow-y: auto; }
+.control-sidebar { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }
+.teacher-status-wrap { display: none; background: var(--panel); border: 1px solid var(--line); padding: 10px; flex: 0 0 auto; max-height: 42%; overflow-y: auto; }
 .panel-title { font-family: var(--font-display); font-size: 13px; margin: 0 0 18px; color: var(--green); letter-spacing: 0.08em; }
 .player-list { display: flex; flex-direction: column; gap: 6px; }
 .player-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 10px; background: var(--bg); border-left: 2px solid transparent; }
@@ -185,13 +194,13 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .rule-dot.gray { background: #6B7A79; }
 
 /* ---------------- 战场 ---------------- */
-.stage { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-.canvas-wrap { position: relative; flex: 1; min-height: 380px; border: 1px solid var(--line); background: var(--bg); }
+.stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.canvas-wrap { position: relative; flex: 1; min-height: 0; border: 1px solid var(--line); background: var(--bg); overflow: hidden; }
 #battlefield { width: 100%; height: 100%; display: block; }
-.canvas-caption { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 10px; letter-spacing: 0.1em; }
+.canvas-caption { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 10px; letter-spacing: 0.1em; pointer-events: none; }
 
 /* ---------------- 阶段面板 ---------------- */
-.phase-panel { min-height: 150px; }
+.phase-panel { min-height: 0; flex: 1 1 auto; overflow-y: auto; }
 .phase-card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--green); padding: 20px 24px; }
 .phase-card.wide { border-left-color: var(--orange); }
 .phase-card h2 { font-family: var(--font-display); font-size: 17px; margin: 0 0 10px; }
@@ -251,12 +260,10 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 
 /* ---------------- 设置按钮 & 抽屉 ---------------- */
 .settings-fab {
-  position: fixed; right: 26px; bottom: 26px; z-index: 40;
-  width: 52px; height: 52px; border-radius: 50%;
-  display: grid; place-items: center;
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; flex-shrink: 0;
   background: var(--orange); color: var(--bg);
   border: none; cursor: pointer;
-  box-shadow: 0 8px 24px rgba(255,122,69,.35);
   transition: transform .16s ease;
 }
 .settings-fab:hover { transform: rotate(45deg) scale(1.06); }
@@ -317,14 +324,14 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .countdown-overlay.urgent span { color: #FF7A45; text-shadow: 0 0 40px rgba(255,122,69,.75); }
 .countdown-overlay.urgent small { color: #FFB487; }
 
-/* ---------------- 选择阶段：老师端半透明选择面板 ---------------- */
+/* ---------------- 选择阶段：老师端学生选择面板（右侧，不遮挡战场） ---------------- */
 .choice-popup {
-  position: absolute; top: 14px; right: 14px; z-index: 12;
-  width: 210px; max-height: calc(100% - 28px); overflow-y: auto;
-  background: rgba(6,18,27,.82); backdrop-filter: blur(7px);
+  position: static; z-index: auto;
+  width: auto; max-height: 34%; flex: 0 1 auto; overflow-y: auto;
+  background: rgba(6,18,27,.72); backdrop-filter: blur(7px);
   border: 1px solid rgba(128,232,224,.35);
-  box-shadow: 0 12px 34px rgba(0,0,0,.5);
-  padding: 12px 12px 8px;
+  box-shadow: 0 8px 22px rgba(0,0,0,.32);
+  padding: 10px 10px 6px;
 }
 .choice-popup-head {
   display: flex; align-items: center; justify-content: space-between;
@@ -343,12 +350,12 @@ input:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 2px rg
 .choice-popup-row .st-move { color: var(--cyan); }
 .choice-popup .hint { font-size: 9px !important; margin: 8px 0 0 !important; }
 
-/* ---------------- 老师端：一屏内看全控制面板（排名 / 战场 / 状态） ---------------- */
+/* ---------------- 老师端：一屏内看全（信息 / 战场 / 控制） ---------------- */
 body.role-teacher .game-view { height: 100vh; overflow: hidden; }
-body.role-teacher .topbar { padding: 8px 18px; }
+body.role-teacher .topbar { padding: 8px 14px; }
 body.role-teacher .layout {
-  grid-template-columns: minmax(170px, 210px) minmax(0, 1fr) minmax(160px, 200px);
-  padding: 8px 14px; gap: 10px; overflow: hidden;
+  grid-template-columns: clamp(170px, 17vw, 220px) minmax(0, 1fr) clamp(250px, 25vw, 340px);
+  padding: 8px 12px; gap: 10px; overflow: hidden;
 }
 body.role-teacher .sidebar { overflow-y: auto; padding: 10px; }
 body.role-teacher .sidebar > :not(#teacher-rank-wrap) { display: none; }
@@ -361,11 +368,8 @@ body.role-teacher .teacher-rank-name { font-size: 11px; line-height: 1.15; }
 body.role-teacher .teacher-rank-name small { font-size: 8px; margin-top: 1px; }
 body.role-teacher .teacher-rank-score { font-size: 14px; }
 
-body.role-teacher .status-sidebar {
-  display: block; background: var(--panel); border: 1px solid var(--line);
-  padding: 10px; overflow-y: auto; min-width: 0;
-}
-body.role-teacher .status-sidebar .panel-title { font-size: 12px; margin-bottom: 6px; }
+body.role-teacher .teacher-status-wrap { display: block; }
+body.role-teacher .teacher-status-wrap .panel-title { font-size: 12px; margin-bottom: 6px; }
 .teacher-status-list { display: flex; flex-direction: column; gap: 3px; }
 .teacher-status-row {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -380,8 +384,8 @@ body.role-teacher .status-sidebar .panel-title { font-size: 12px; margin-bottom:
 .teacher-status-meta { display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 9px; color: var(--muted); }
 .teacher-status-meta b { font-family: var(--font-display); font-size: 11px; color: var(--paper); }
 .teacher-status-choice { white-space: nowrap; }
-body.role-teacher .canvas-wrap { min-height: 200px; }
-body.role-teacher .phase-panel { min-height: 0; max-height: 32vh; overflow-y: auto; }
+body.role-teacher .canvas-wrap { min-height: 0; }
+body.role-teacher .phase-panel { min-height: 0; max-height: none; overflow-y: auto; }
 body.role-teacher .phase-card { padding: 10px 14px; }
 body.role-teacher .phase-card h2 { font-size: 14px; margin: 0 0 5px; }
 body.role-teacher .phase-card p { margin: 3px 0 8px; font-size: 11px; }
@@ -401,12 +405,19 @@ body.role-teacher .btn { padding: 7px 12px; font-size: 11px; }
 .toast.info { border-left: 3px solid var(--cyan); }
 
 /* ---------------- 响应式 ---------------- */
-@media (max-width: 1024px) {
+@media (max-width: 1100px) {
   .login-grid { grid-template-columns: 1fr; }
   .login-brand { border-right: none; border-bottom: 1px solid var(--line); padding: 34px; }
   .login-form-wrap { padding: 34px; }
-  .layout { grid-template-columns: 1fr; }
-  .sidebar { order: 2; }
+  .layout {
+    grid-template-areas: "stage controls" "info info";
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+    grid-template-rows: minmax(320px, 1fr) auto;
+    overflow-y: auto;
+  }
+  body.role-teacher .game-view { height: auto; min-height: 100vh; overflow: auto; }
+  body.role-teacher .layout { grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); overflow: visible; }
+  .control-sidebar { overflow: visible; }
   .topbar-center .badge { display: none; }
 }
 @media (max-width: 640px) {
@@ -415,6 +426,12 @@ body.role-teacher .btn { padding: 7px 12px; font-size: 11px; }
   .topbar-right { width: 100%; justify-content: space-between; }
   .choice-grid, .form-row, .field-grid { grid-template-columns: 1fr; }
   .login-brand h1 { font-size: 28px; }
+  .layout {
+    grid-template-areas: "stage" "controls" "info";
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    overflow: visible;
+  }
   .canvas-wrap { min-height: 300px; }
 }
 
@@ -428,6 +445,8 @@ body.mode-visual {
 }
 body.mode-visual .topbar,
 body.mode-visual .sidebar,
+body.mode-visual .teacher-status-wrap,
+body.mode-visual .choice-popup,
 body.mode-visual .phase-card,
 body.mode-visual .drawer {
   background: linear-gradient(160deg, rgba(21,46,55,0.92), rgba(9,17,25,0.94));
@@ -538,12 +557,16 @@ body.mode-visual .visual-card h2 { color: #FFB487; }
       <span class="timer-label">剩余</span>
       <span id="timer" class="timer">--:--</span>
       <span id="who-am-i" class="whoami"></span>
+      <button id="settings-fab" class="settings-fab" title="老师设置" style="display:none" aria-label="老师设置">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
       <button id="logout-btn" class="btn tiny ghost">退出</button>
     </div>
   </header>
 
   <div class="layout">
-    <aside class="sidebar">
+    <!-- 左侧：信息面板 -->
+    <aside class="sidebar info-sidebar">
       <div id="teacher-rank-wrap" class="teacher-rank-wrap hidden">
         <h3 class="panel-title">实时排名 · 投影展示</h3>
         <div id="teacher-rank" class="teacher-rank"></div>
@@ -559,30 +582,29 @@ body.mode-visual .visual-card h2 { color: #FFB487; }
       </div>
     </aside>
 
+    <!-- 中间：战场 -->
     <main class="stage">
       <div class="canvas-wrap">
         <canvas id="battlefield"></canvas>
         <div id="countdown-overlay" class="countdown-overlay hidden"><span id="countdown-value">--:--</span><small>发射倒计时</small></div>
-        <div id="choice-popup" class="choice-popup hidden">
-          <div class="choice-popup-head"><span>学生选择</span><button id="choice-popup-toggle" class="icon-btn" title="收起/展开">−</button></div>
-          <div id="choice-popup-list" class="choice-popup-list"></div>
-          <p class="hint">橙色「未提交」的学生需要提醒</p>
-        </div>
         <div id="canvas-caption" class="canvas-caption">战场布局对所有玩家完全一致 · 标签为以你为原点的相对坐标 · 橙色光点顺时针绕行</div>
       </div>
-      <div id="phase-panel" class="phase-panel"></div>
     </main>
 
-    <aside class="status-sidebar">
-      <h3 class="panel-title">玩家状态</h3>
-      <div id="teacher-status-list" class="teacher-status-list"></div>
+    <!-- 右侧：状态与控制面板 -->
+    <aside class="control-sidebar">
+      <div id="teacher-status-wrap" class="teacher-status-wrap hidden">
+        <h3 class="panel-title">玩家状态</h3>
+        <div id="teacher-status-list" class="teacher-status-list"></div>
+      </div>
+      <div id="choice-popup" class="choice-popup hidden">
+        <div class="choice-popup-head"><span>学生选择</span><button id="choice-popup-toggle" class="icon-btn" title="收起/展开">−</button></div>
+        <div id="choice-popup-list" class="choice-popup-list"></div>
+        <p class="hint">橙色「未提交」的学生需要提醒</p>
+      </div>
+      <div id="phase-panel" class="phase-panel"></div>
     </aside>
   </div>
-
-  <!-- 右下角老师设置按钮 -->
-  <button id="settings-fab" class="settings-fab" title="老师设置" style="display:none">
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-  </button>
 
   <!-- 设置抽屉 -->
   <div id="settings-backdrop" class="backdrop"></div>
@@ -637,6 +659,7 @@ body.mode-visual .visual-card h2 { color: #FFB487; }
 </section>
 
 <div id="toast" class="toast"></div>
+
 <script type="module">
 /* config */
 /* ============================================================
@@ -661,7 +684,6 @@ const WORLD = {
   // 炮台半径（默认，老师可在设置里覆盖；见 game_config.orbit_radius）
   defaultOrbit: 150,
 };
-
 
 /* db */
 /* ============================================================
@@ -922,7 +944,6 @@ async function setConfigFields(patch) {
   if (error) throw error;
 }
 
-
 const DB = { initCloud, isReady, hashPassword, login, listAccounts, createStudent, deleteStudent, resetAllScores, getConfig, updateConfig, getPlayers, markJoined, setOnline, assignPositions, addScore, getDecisions, upsertDecision, clearDecisions, saveRoundLog, getRoundLog, clearRoundLog, advancePhase, setConfigFields };
 
 /* game */
@@ -1147,7 +1168,6 @@ function settleRound(decisions, players, radius, tolerance) {
   return { hitsByShooter, scoreDelta, details };
 }
 
-
 const G = { candidateYs, shotGeometry, shotFromAngle, pointToRay, resolveHits, distributeAroundEdge, findSpawnPosition, teacherPosition, settleRound };
 
 /* app */
@@ -1156,8 +1176,6 @@ const G = { candidateYs, shotGeometry, shotFromAngle, pointToRay, resolveHits, d
  * 登录 → 老师设置（右下角） / 学生游戏
  * 回合：选择移动/攻击 → 全体定位 → 2分钟输入释放点 → 揭晓轨迹与分数
  * ============================================================ */
-
-
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -1569,10 +1587,13 @@ function renderPlayerList() {
     })
     .join('');
 
+  const isTeacher = state.account && state.account.role === 'teacher';
+  const statusWrap = $('#teacher-status-wrap');
+  if (statusWrap) statusWrap.classList.toggle('hidden', !isTeacher);
+
   // 老师端左侧实时排名，供全班观看投影
   const rankWrap = $('#teacher-rank-wrap');
   if (rankWrap) {
-    const isTeacher = state.account.role === 'teacher';
     rankWrap.classList.toggle('hidden', !isTeacher);
     if (isTeacher) {
       $('#teacher-rank').innerHTML = sorted.map((p, idx) => {
