@@ -492,6 +492,7 @@ body.mode-visual .visual-card h2 { color: #FFB487; }
         </div>
         <button id="btn-save-settings" class="btn primary block">保存参数</button>
         <p class="hint">可视模式下界面不显示任何坐标，学生直接拖动自己圆周上的发射点决定炮弹方向。</p>
+        <p class="hint">命中误差同时决定战场上每个玩家位置点的大小：误差越大，目标点越大，炮弹穿过该点即得分。</p>
       </section>
 
       <section class="setting-section">
@@ -1666,12 +1667,20 @@ function renderCanvas(now) {
     if (p.role && p.role !== 'student') continue;
     const px = toX(p.pos_x), py = toY(p.pos_y);
     const isMe = p.username === state.account.username;
+    // 命中误差直接决定目标点大小：误差越大，这个圆越大，炮弹穿过它才得分
+    const targetR = Math.max(8, Math.min(80, Number(cfg.tolerance) * s));
     ctx.beginPath();
     ctx.arc(px, py, R * s, 0, Math.PI * 2);
     ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.6)' : 'rgba(70,203,217,0.28)';
     ctx.setLineDash([5, 6]); ctx.lineWidth = isMe ? 2 : 1; ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.arc(px, py, isMe ? 7 : 5, 0, Math.PI * 2);
+    ctx.arc(px, py, targetR, 0, Math.PI * 2);
+    ctx.fillStyle = isMe ? 'rgba(53,242,160,0.12)' : 'rgba(70,203,217,0.10)';
+    ctx.fill();
+    ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.55)' : 'rgba(70,203,217,0.40)';
+    ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(6, targetR * 0.5), 0, Math.PI * 2);
     ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
     ctx.fill();
     const dx = Math.round(Number(p.pos_x) - ox);
@@ -1680,7 +1689,7 @@ function renderCanvas(now) {
     drawTag(
       ctx,
       isMe ? `${p.display_name}(你) O(0,0)` : `${p.display_name} ${rel}`,
-      px, py - 12,
+      px, py - targetR - 10,
       isMe ? '#35F2A0' : '#D6E6E2',
       isMe ? 'rgba(11,16,20,0.94)' : 'rgba(11,16,20,0.82)'
     );
@@ -1749,6 +1758,8 @@ function renderVisualScene(o) {
     if (p.role && p.role !== 'student') continue;
     const px = toX(p.pos_x), py = toY(p.pos_y);
     const isMe = p.username === state.account.username;
+    // 目标点大小 = 命中误差，误差越大越容易打中
+    const targetR = Math.max(8, Math.min(80, Number(cfg.tolerance) * s));
     ctx.save();
     ctx.shadowBlur = isMe ? 18 : 9;
     ctx.shadowColor = isMe ? 'rgba(53,242,160,0.5)' : 'rgba(70,203,217,0.3)';
@@ -1757,13 +1768,20 @@ function renderVisualScene(o) {
     ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.5)' : 'rgba(70,203,217,0.22)';
     ctx.lineWidth = isMe ? 2 : 1.2;
     ctx.stroke();
+    ctx.shadowBlur = 0;
     ctx.beginPath();
-    ctx.arc(px, py, isMe ? 9 : 6, 0, Math.PI * 2);
-    ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
+    ctx.arc(px, py, targetR, 0, Math.PI * 2);
+    ctx.fillStyle = isMe ? 'rgba(53,242,160,0.10)' : 'rgba(70,203,217,0.08)';
+    ctx.fill();
+    ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.45)' : 'rgba(70,203,217,0.32)';
+    ctx.lineWidth = 1.5; ctx.stroke();
     ctx.shadowBlur = isMe ? 28 : 14;
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(8, targetR * 0.55), 0, Math.PI * 2);
+    ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
     ctx.fill();
     ctx.restore();
-    drawTag(ctx, isMe ? `${p.display_name} · 你` : p.display_name, px, py - 16,
+    drawTag(ctx, isMe ? `${p.display_name} · 你` : p.display_name, px, py - targetR - 12,
       isMe ? '#8BFFD0' : '#D6E6E2', 'rgba(6,18,27,0.82)');
   }
 
