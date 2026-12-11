@@ -545,6 +545,7 @@ const WORLD = {
   defaultOrbit: 150,
 };
 
+
 /* db */
 /* ============================================================
  * 数据访问层 —— 基于 CloudBase JS SDK v3 (app.rdb(), Supabase 风格)
@@ -804,7 +805,9 @@ async function setConfigFields(patch) {
   if (error) throw error;
 }
 
+
 const DB = { initCloud, isReady, hashPassword, login, listAccounts, createStudent, deleteStudent, resetAllScores, getConfig, updateConfig, getPlayers, markJoined, setOnline, assignPositions, addScore, getDecisions, upsertDecision, clearDecisions, saveRoundLog, getRoundLog, clearRoundLog, advancePhase, setConfigFields };
+
 /* game */
 /* ============================================================
  * 游戏核心逻辑：粒子加速炮的几何与命中判定
@@ -1027,13 +1030,17 @@ function settleRound(decisions, players, radius, tolerance) {
   return { hitsByShooter, scoreDelta, details };
 }
 
+
 const G = { candidateYs, shotGeometry, shotFromAngle, pointToRay, resolveHits, distributeAroundEdge, findSpawnPosition, teacherPosition, settleRound };
+
 /* app */
 /* ============================================================
  * 粒子加速炮 · 主应用
  * 登录 → 老师设置（右下角） / 学生游戏
  * 回合：选择移动/攻击 → 全体定位 → 2分钟输入释放点 → 揭晓轨迹与分数
  * ============================================================ */
+
+
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -1053,6 +1060,8 @@ const state = {
   canvasMap: null, // 屏幕 -> 世界的换算，供拖拽使用
   dragging: false,
   lastPhaseSig: '',
+  lastPhase: null, // 用于检测进入/离开揭晓阶段，驱动发射动画
+  revealStartedAt: null, // 揭晓动画起始时间（performance.now()）
   view: 'login', // login | game
 };
 
@@ -1267,6 +1276,12 @@ function startPolling() {
 function renderByPhase() {
   const cfg = state.config;
   if (!cfg) return;
+  // 进入揭晓阶段时启动发射动画计时；离开时清空
+  if (cfg.phase !== state.lastPhase) {
+    if (cfg.phase === 'reveal') state.revealStartedAt = performance.now();
+    else state.revealStartedAt = null;
+    state.lastPhase = cfg.phase;
+  }
   document.body.classList.toggle('mode-visual', isVisual());
   const caption = $('#canvas-caption');
   if (caption) {
@@ -1437,6 +1452,62 @@ function drawTag(ctx, text, x, yBottom, color, bg) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(text, x, yBottom - 4);
+}
+
+/* 揭晓阶段：炮弹沿顺时针切线飞出的逐帧动画（数学 / 可视模式共用） */
+function drawShotAnimation(ctx, toX, toY, visual, now) {
+  const cfg = state.config;
+  if (!cfg || cfg.phase !== 'reveal') return;
+  const t = now != null ? now : performance.now();
+  const started = state.revealStartedAt != null ? state.revealStartedAt : t;
+  const DURATION = 2400; // 单发炮弹飞行时长（毫秒）
+  const STAGGER = 320;   // 多人依次发射的间隔
+  const maxLen = WORLD.width * 1.5;
+
+  const shots = state.decisions.filter(
+    (d) => d.decision === 'attack' && d.release_x != null && d.release_y != null
+  );
+
+  shots.forEach((d, i) => {
+    const shooter = state.players.find((p) => p.username === d.username);
+    if (!shooter) return;
+    const rx = Number(d.release_x), ry = Number(d.release_y);
+    const gx = Number(shooter.pos_x) + rx, gy = Number(shooter.pos_y) + ry;
+    const norm = Math.hypot(rx, ry) || 1;
+    const dx = d.dir_x != null ? Number(d.dir_x) : ry / norm;
+    const dy = d.dir_y != null ? Number(d.dir_y) : -rx / norm;
+    const p = Math.max(0, Math.min(1, (t - started - i * STAGGER) / DURATION));
+
+    const sx = toX(gx), sy = toY(gy);
+    ctx.save();
+    if (visual) {
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = 'rgba(255,122,69,0.7)';
+    }
+    if (p > 0) {
+      const cx = gx + dx * maxLen * p;
+      const cy = gy + dy * maxLen * p;
+      // 轨迹随炮弹前进而延长
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(toX(cx), toY(cy));
+      ctx.strokeStyle = visual ? 'rgba(255,150,95,0.85)' : 'rgba(255,122,69,0.85)';
+      ctx.lineWidth = visual ? 2.5 : 2;
+      ctx.stroke();
+      // 炮弹头部的明亮拖尾与光点
+      const tp = Math.max(0, p - 0.05);
+      ctx.beginPath();
+      ctx.moveTo(toX(gx + dx * maxLen * tp), toY(gy + dy * maxLen * tp));
+      ctx.lineTo(toX(cx), toY(cy));
+      ctx.strokeStyle = 'rgba(255,215,160,0.95)';
+      ctx.lineWidth = visual ? 5 : 3.5;
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(toX(cx), toY(cy), visual ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFD9A0'; ctx.fill();
+    }
+    // 释放点
+    ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#FF7A45'; ctx.fill();
+    ctx.restore();
+  });
 }
 
 function renderCanvas(now) {
@@ -1614,25 +1685,8 @@ function renderCanvas(now) {
     );
   }
 
-  /* ===== 揭晓阶段：全部释放点与轨迹 ===== */
-  if (cfg.phase === 'reveal') {
-    for (const d of state.decisions) {
-      if (d.decision !== 'attack' || d.release_x == null || d.release_y == null) continue;
-      const shooter = state.players.find((p) => p.username === d.username);
-      if (!shooter) continue;
-      const rx = Number(d.release_x), ry = Number(d.release_y);
-      const gx = Number(shooter.pos_x) + rx, gy = Number(shooter.pos_y) + ry;
-      const len0 = Math.hypot(rx, ry) || 1;
-      const dx = d.dir_x != null ? Number(d.dir_x) : ry / len0;
-      const dy = d.dir_y != null ? Number(d.dir_y) : -rx / len0;
-      const len = WORLD.width * 1.5;
-      ctx.beginPath(); ctx.moveTo(toX(gx), toY(gy));
-      ctx.lineTo(toX(gx + dx * len), toY(gy + dy * len));
-      ctx.strokeStyle = 'rgba(255,122,69,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.beginPath(); ctx.arc(toX(gx), toY(gy), 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#FF7A45'; ctx.fill();
-    }
-  }
+  /* ===== 揭晓阶段：发射轨迹动画 ===== */
+  if (cfg.phase === 'reveal') drawShotAnimation(ctx, toX, toY, false, now);
 
   /* ===== 瞄准阶段：两个候选释放点，高亮当前选择并预览轨迹 ===== */
   if (cfg.phase === 'aim' && state.releasePoint && me) {
@@ -1648,11 +1702,7 @@ function renderCanvas(now) {
       const gx = toX(Number(me.pos_x) + g.rx), gy = toY(Number(me.pos_y) + g.ry);
       ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2);
       ctx.fillStyle = '#35F2A0'; ctx.fill();
-      const len = WORLD.width * 1.2;
-      ctx.beginPath(); ctx.moveTo(gx, gy);
-      ctx.lineTo(gx + g.dx * len * s, gy - g.dy * len * s);
-      ctx.strokeStyle = 'rgba(53,242,160,0.7)';
-      ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      // 不显示预判延长线；发射轨迹只在揭晓动画中演示
       drawTag(ctx, `释放 (${x.toFixed(0)}, ${y.toFixed(0)})`, gx, gy - 10, '#35F2A0', 'rgba(11,16,20,0.94)');
     }
   }
@@ -1754,16 +1804,7 @@ function renderVisualScene(o) {
           ctx.strokeStyle = 'rgba(255,170,120,0.9)';
           ctx.lineWidth = 2;
           ctx.stroke();
-          // 长虚线预判轨迹
-          ctx.save();
-          ctx.setLineDash([10, 10]);
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(cx + shot.dx * WORLD.width * 1.2 * s, cy - shot.dy * WORLD.width * 1.2 * s);
-          ctx.strokeStyle = 'rgba(255,154,90,0.32)';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.restore();
+          // 不显示预判延长线，避免直接看出命中位置；仅保留短方向箭头提示顺时针切线方向
           // 发射方向箭头
           const ex = cx + shot.dx * 110 * s, ey = cy - shot.dy * 110 * s;
           const ang = Math.atan2(-shot.dy, shot.dx);
@@ -1783,27 +1824,8 @@ function renderVisualScene(o) {
     });
   }
 
-  // 揭晓阶段：发光轨迹，不显示数值
-  if (cfg.phase === 'reveal') {
-    for (const d of state.decisions) {
-      if (d.decision !== 'attack' || d.release_x == null || d.release_y == null) continue;
-      const shooter = state.players.find((p) => p.username === d.username);
-      if (!shooter) continue;
-      const rx = Number(d.release_x), ry = Number(d.release_y);
-      const gx = Number(shooter.pos_x) + rx, gy = Number(shooter.pos_y) + ry;
-      const dx = d.dir_x != null ? Number(d.dir_x) : ry / (Math.hypot(rx, ry) || 1);
-      const dy = d.dir_y != null ? Number(d.dir_y) : -rx / (Math.hypot(rx, ry) || 1);
-      ctx.save();
-      ctx.shadowBlur = 16;
-      ctx.shadowColor = 'rgba(255,122,69,0.65)';
-      ctx.beginPath(); ctx.moveTo(toX(gx), toY(gy));
-      ctx.lineTo(toX(gx + dx * WORLD.width * 1.5), toY(gy + dy * WORLD.width * 1.5));
-      ctx.strokeStyle = 'rgba(255,150,95,0.8)'; ctx.lineWidth = 2.5; ctx.stroke();
-      ctx.beginPath(); ctx.arc(toX(gx), toY(gy), 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#FF7A45'; ctx.fill();
-      ctx.restore();
-    }
-  }
+  // 揭晓阶段：发光轨迹动画，不显示数值
+  if (cfg.phase === 'reveal') drawShotAnimation(ctx, toX, toY, true, o.now);
 }
 
 /* ---------------- 选择阶段 ---------------- */
