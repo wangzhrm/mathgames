@@ -1308,6 +1308,7 @@ function renderByPhase() {
   const mine = state.decisions.find((d) => d.username === state.account.username);
   const sig = [
     phase, cfg.current_round, state.account.role,
+    isVisual() ? 'visual' : 'math', // 老师切换模式时，学生端必须重建面板，否则会停留在旧的输入界面
     mine ? mine.decision : '', mine ? mine.release_x : '',
     'choose', state.decisions.filter((d) => d.decision).length,
     'aim', state.decisions.filter((d) => d.release_x != null).length,
