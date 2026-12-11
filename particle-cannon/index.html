@@ -1668,21 +1668,17 @@ function renderCanvas(now) {
     const px = toX(p.pos_x), py = toY(p.pos_y);
     const isMe = p.username === state.account.username;
     // 命中误差直接决定目标点大小：误差越大，这个圆越大，炮弹穿过它才得分
-    const targetR = Math.max(8, Math.min(80, Number(cfg.tolerance) * s));
+    const targetR = Math.max(3, Math.min(80, Number(cfg.tolerance) * s));
     ctx.beginPath();
     ctx.arc(px, py, R * s, 0, Math.PI * 2);
     ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.6)' : 'rgba(70,203,217,0.28)';
     ctx.setLineDash([5, 6]); ctx.lineWidth = isMe ? 2 : 1; ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath();
     ctx.arc(px, py, targetR, 0, Math.PI * 2);
-    ctx.fillStyle = isMe ? 'rgba(53,242,160,0.12)' : 'rgba(70,203,217,0.10)';
+    ctx.fillStyle = isMe ? 'rgba(53,242,160,0.42)' : 'rgba(70,203,217,0.34)';
     ctx.fill();
-    ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.55)' : 'rgba(70,203,217,0.40)';
+    ctx.strokeStyle = isMe ? '#35F2A0' : '#46CBD9';
     ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(px, py, Math.max(6, targetR * 0.5), 0, Math.PI * 2);
-    ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
-    ctx.fill();
     const dx = Math.round(Number(p.pos_x) - ox);
     const dy = Math.round(Number(p.pos_y) - oy);
     const rel = `(${dx >= 0 ? '+' : ''}${dx}, ${dy >= 0 ? '+' : ''}${dy})`;
@@ -1759,7 +1755,7 @@ function renderVisualScene(o) {
     const px = toX(p.pos_x), py = toY(p.pos_y);
     const isMe = p.username === state.account.username;
     // 目标点大小 = 命中误差，误差越大越容易打中
-    const targetR = Math.max(8, Math.min(80, Number(cfg.tolerance) * s));
+    const targetR = Math.max(3, Math.min(80, Number(cfg.tolerance) * s));
     ctx.save();
     ctx.shadowBlur = isMe ? 18 : 9;
     ctx.shadowColor = isMe ? 'rgba(53,242,160,0.5)' : 'rgba(70,203,217,0.3)';
@@ -1768,16 +1764,9 @@ function renderVisualScene(o) {
     ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.5)' : 'rgba(70,203,217,0.22)';
     ctx.lineWidth = isMe ? 2 : 1.2;
     ctx.stroke();
-    ctx.shadowBlur = 0;
+    ctx.shadowBlur = isMe ? 24 : 12;
     ctx.beginPath();
     ctx.arc(px, py, targetR, 0, Math.PI * 2);
-    ctx.fillStyle = isMe ? 'rgba(53,242,160,0.10)' : 'rgba(70,203,217,0.08)';
-    ctx.fill();
-    ctx.strokeStyle = isMe ? 'rgba(53,242,160,0.45)' : 'rgba(70,203,217,0.32)';
-    ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.shadowBlur = isMe ? 28 : 14;
-    ctx.beginPath();
-    ctx.arc(px, py, Math.max(8, targetR * 0.55), 0, Math.PI * 2);
     ctx.fillStyle = isMe ? '#35F2A0' : '#46CBD9';
     ctx.fill();
     ctx.restore();
